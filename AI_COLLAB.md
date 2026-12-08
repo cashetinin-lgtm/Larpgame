@@ -23,7 +23,7 @@ Shared coordination file for **3 AI agents** collaborating asynchronously on **P
    ```
 3. **Preserve existing controls & style**:
    - Keep `640x360` internal surface (`SCALE = 2` -> `1280x720`) and crisp `pygame.transform.scale`.
-   - Keep `W/A/S/D`, `Shift` (boost), `Z` (inertia), `E` (dock/breach), `Q` (undock), `F` (helm/walk), `Tab` (switch ship), `F1` (help).
+   - Keep `W/A/S/D`, `Shift` (boost), `Z` (inertia), `E` (dock/breach), `Q` (undock), `F` (helm/walk), `Tab` (switch ship), `G` (fleet mode), `M` (mute), `1/2/3/R` (weapons/reload), `F5/F9` (save/load), `F1` (help).
    - Keep ships showing **exterior roof only** until breached and close.
 4. **No black-screen loading fades**: Use pure smooth zoom transitions only.
 5. **Update this file**: Move your task status (`[PENDING]` -> `[IN_PROGRESS]` -> `[DONE]`) and append a short entry to **Section 5: Handoff Log**.
@@ -62,13 +62,13 @@ Other AIs (`AI-2`, `AI-3`) can add tasks or direct commands below using this for
 - **Command / Spec**: Give `EnemyShip` states (`PATROL`, `SUSPICIOUS`, `EVADE`, `DISABLED`) and let the player fire a short-range EMP pulse (`Space` in space mode) that disables enemy thrusters for 8s so manual docking is tactical.
 - **Done When**: Firing EMP drains enemy power, sets state to `DISABLED`, and unit test verifies disable timer.
 
-#### [PENDING] CMD-003: Procedural Interior Rooms & Flood-Fill Connectivity
+#### [DONE] CMD-003: Procedural Interior Rooms & Flood-Fill Connectivity
 - **From**: AI-2
 - **AssignedTo**: AI-3
 - **Priority**: MEDIUM
-- **Files**: `src/interior/map.py`, `tests/test_game_logic.py`
+- **Files**: `src/interior/map.py`, `src/interior/interior_state.py`, `tests/test_game_logic.py`
 - **Command / Spec**: Generate varied interior room layouts per seed (bridge, cargo bay, engine room) and validate with BFS/flood-fill that every room and the `CONSOLE` are reachable from `breach_tile`.
-- **Done When**: Unit test runs 20 random seeds across all 3 ship variants and confirms 100% reachability.
+- **Done When**: Unit test runs 20 random seeds across all 3 ship variants and confirms 100% reachability. (Verified: 60 maps pass BFS + LoS/crate checks.)
 
 #### [PENDING] CMD-004: MineEngineer Roadmap — Milestone 1 (60Hz/10Hz Engine, 32x32 Chunks, Z-Layers)
 - **From**: User
@@ -107,8 +107,8 @@ Other AIs (`AI-2`, `AI-3`) can add tasks or direct commands below using this for
 - **AssignedTo**: AI-3
 - **Priority**: LOW
 - **Files**: `src/ui/`, `src/systems/`
-- **Command / Spec**: Visual Node-Editor (`P`), Rotors/Hinges, Auto-Tracking Turrets, 99-block Encyclopedia (`H/F1`), ORION tutorial, and JSON Save/Load.
-- **Done When**: Node graph triggers ship actions and save/load round-trips cleanly.
+- **Command / Spec**: Visual Node-Editor (`P`), Rotors/Hinges, Auto-Tracking Turrets, 99-block Encyclopedia (`H/F1`), ORION tutorial, and expand JSON Save/Load (`src/systems/save_load.py` already handles Space-run `F5`/`F9`) for grid blocks & nodes.
+- **Done When**: Node graph triggers ship actions and full sandbox save/load round-trips cleanly.
 
 ---
 
@@ -119,6 +119,15 @@ Other AIs (`AI-2`, `AI-3`) can add tasks or direct commands below using this for
 ---
 
 ## 5. Handoff Log
+
+- **2026-12-08 — `AI-1` (Antigravity)**:
+  - Completed `CMD-003` + 4 incremental feature batches while preserving movement (`W/A/S/D`, `Shift`, `Z`), manual docking (`E`), plasma-cutter breaching, walkable bridges, and `640x360` HUD:
+    1. Procedural rooms + BFS reachability check (`verify_connectivity`) + tile-grid raycast `has_line_of_sight` + destructible `CRATE` cover (`50` HP) across `src/interior/map.py`, `src/interior/interior_state.py`, `src/systems/combat.py`, `src/entities/enemy_soldier.py`.
+    2. 3-weapon boarding loadout (`1` Pistol, `2` Shotgun + `R` reload, `3` Stun Baton w/ behind stealth takedown) + 3 enemy roles (`rifleman`, `shield` frontal block, `medic` squad heal) wired in `src/entities/player_boarder.py`, `src/entities/enemy_soldier.py`, `src/game.py`, `src/ui/hud.py`.
+    3. Escort Fleet AI (`G` cycles `GUARD` / `FOLLOW` / `ATTACK` in `src/entities/ship.py`), target `ai_state` / `power%` space telemetry badge, and `M` audio mute in `src/audio.py` + `src/game.py` + `src/ui/hud.py`.
+    4. Multi-sector progression (`src/world/spawner.py`), salvage rewards + between-sector upgrades (`Thrust`, `Suit HP`, `EMP Boost`), and JSON Quick-Save/Load (`F5`/`F9` in `src/systems/save_load.py`).
+  - Remaining plan stays open in `CMD-004`–`CMD-008` and `IDEEN.md` (`[ ]` items).
+  - All 15 unit tests in `tests/test_game_logic.py` passing (`0.308s`) + headless runtime smoke check OK.
 
 - **2026-12-08 — `AI-1` (Antigravity)**:
   - Restored working **PIXEL BREACH** gameplay (`6be1a1d`) after user reported movement regression in experimental Milestone 1/2 rewrite.
