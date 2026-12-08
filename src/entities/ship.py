@@ -99,6 +99,7 @@ class Ship:
             "corvette": (1.0, 1.0, 1.0),
             "frigate": (0.82, 0.72, 0.90),
         }.get(variant, (1.0, 1.0, 1.0))
+        self.base_thrust_mult, self.base_rot_mult, self.base_speed_mult = stats
         self.thrust_mult, self.rot_mult, self.speed_mult = stats
 
         self.thrusting = False

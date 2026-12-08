@@ -87,6 +87,8 @@ class HUD:
         interior_session=None,
         fleet_mode: str = "GUARD",
         muted: bool = False,
+        sector: int = 1,
+        salvage: int = 0,
     ) -> None:
         hostiles = sum(1 for e in enemy_ships if not e.captured)
         speed = int(round(math.hypot(active_ship.vx, active_ship.vy)))
@@ -95,12 +97,12 @@ class HUD:
         # 1. Top-center compact sector status pill (like MineEngineer's top-center widget)
         mins = int(elapsed) // 60
         secs = int(elapsed) % 60
-        pill_w, pill_h = 112, 18
+        pill_w, pill_h = 166, 18
         pill_x = (INTERNAL_WIDTH - pill_w) // 2
         self._panel(surface, pygame.Rect(pill_x, 5, pill_w, pill_h), border=BORDER_DIM)
         self._draw_text(
             surface,
-            f"{mins:02d}:{secs:02d}  |  HST:{hostiles}",
+            f"S{sector} {mins:02d}:{secs:02d} | HST:{hostiles} | SLV:{salvage}",
             (INTERNAL_WIDTH // 2, 14),
             CYAN if hostiles > 0 else GREEN,
             center=True,
@@ -355,13 +357,13 @@ class HUD:
         if self.show_help:
             self.draw_center_screen(
                 surface,
-                "FLIGHT CONTROLS",
+                "FLIGHT & BOARDING CONTROLS",
                 "PRESS [F1] TO CLOSE",
                 [
-                    "[W/A/S/D] THRUST & STEER   [SHIFT] AFTERBURNER BOOST",
-                    "[Z] TOGGLE INERTIAL DAMPENERS (ZERO-G DRIFT)",
-                    "[E] DOCK / BREACH / BOARD   [Q] UNDOCK   [TAB] SWITCH SHIP",
-                    "[ESC] PAUSE MENU",
+                    "[W/A/S/D] THRUST/WALK   [SHIFT] BOOST   [Z] DAMPENERS",
+                    "[E] DOCK/BREACH/BOARD   [Q] UNDOCK   [F] HELM   [TAB] SHIP",
+                    "[G] FLEET MODE   [M] MUTE   [1/2/3/R] WEAPONS/RELOAD",
+                    "[F5] QUICK SAVE   [F9] QUICK LOAD   [ESC] PAUSE",
                 ],
                 title_color=CYAN,
             )

@@ -28,6 +28,7 @@ from src.systems.docking import DockingSystem
 from src.systems.breach_minigame import BreachMinigame
 from src.systems.particles import SpaceParticleSystem
 from src.interior.interior_state import InteriorSession
+from src.systems.save_load import save_run, load_run
 from src.ui.hud import HUD
 from src.audio import SoundBank
 
@@ -110,6 +111,9 @@ class Game:
         self.active_ship_idx = 0
         self.enemy_ships: list[EnemyShip] = []
         self.fleet_mode = "GUARD"
+        self.sector = 1
+        self.salvage = 0
+        self.upgrades = {"thrust": 0, "armor": 0, "emp": 0}
 
         self.breach_minigame: BreachMinigame | None = None
         self.interior_session: InteriorSession | None = None
@@ -124,14 +128,22 @@ class Game:
 
         self._reset_run()
 
+    def _apply_ship_upgrades(self, ship: Ship) -> None:
+        t_lvl = self.upgrades.get("thrust", 0)
+        ship.thrust_mult = ship.base_thrust_mult * (1.0 + 0.08 * t_lvl)
+        ship.speed_mult = ship.base_speed_mult * (1.0 + 0.05 * t_lvl)
+
     def _reset_run(self) -> None:
         start_x = WORLD_WIDTH / 2
         start_y = WORLD_HEIGHT / 2
         starter = Ship("VANGUARD-0", start_x, start_y, angle=0.0, faction="player", variant="corvette")
+        self.sector = 1
+        self.salvage = 0
+        self.upgrades = {"thrust": 0, "armor": 0, "emp": 0}
         self.owned_ships = [starter]
         self.active_ship_idx = 0
         self.fleet_mode = "GUARD"
-        self.enemy_ships = spawn_sector_enemies(start_x, start_y)
+        self.enemy_ships = spawn_sector_enemies(start_x, start_y, sector=self.sector)
         self.docking.reset()
         self.space_particles.clear()
         self.interior_session = None
@@ -144,6 +156,26 @@ class Game:
         self.toast_text = None
         self.toast_timer = 0.0
         self.space_camera.snap(start_x, start_y, WORLD_WIDTH, WORLD_HEIGHT)
+
+    def _advance_sector(self) -> None:
+        self.sector += 1
+        cx = WORLD_WIDTH / 2
+        cy = WORLD_HEIGHT / 2
+        for idx, s in enumerate(self.owned_ships):
+            s.x = cx + idx * 64.0
+            s.y = cy
+            s.vx = 0.0
+            s.vy = 0.0
+            self._apply_ship_upgrades(s)
+        self.enemy_ships = spawn_sector_enemies(cx, cy, sector=self.sector)
+        self.docking.reset()
+        self.space_particles.clear()
+        self.interior_session = None
+        self.breach_minigame = None
+        self.space_zoom = 1.0
+        self.state = GameState.SPACE
+        self.space_camera.snap(self.active_ship.x, self.active_ship.y, WORLD_WIDTH, WORLD_HEIGHT)
+        self._show_toast(f"WARPED TO SECTOR {self.sector}", 2.4)
 
     @property
     def active_ship(self) -> Ship:
@@ -171,6 +203,10 @@ class Game:
             player_ship=self.active_ship,
             sfx=self.sfx,
         )
+        armor_bonus = self.upgrades.get("armor", 0) * 15
+        if armor_bonus > 0:
+            self.interior_session.boarder.max_hp += armor_bonus
+            self.interior_session.boarder.hp = self.interior_session.boarder.max_hp
         self.state = GameState.INTERIOR
 
     def _handle_keydown(self, key: int) -> None:
@@ -180,8 +216,33 @@ class Game:
                 self.state = GameState.SPACE
             return
 
-        if self.state in (GameState.GAME_OVER, GameState.VICTORY):
+        if self.state == GameState.GAME_OVER:
             if key in (pygame.K_r, pygame.K_RETURN, pygame.K_SPACE):
+                self._reset_run()
+                self.state = GameState.SPACE
+            elif key == pygame.K_ESCAPE:
+                self.running = False
+            return
+
+        if self.state == GameState.VICTORY:
+            upg_cost = 30
+            if key == pygame.K_1 and self.salvage >= upg_cost:
+                self.salvage -= upg_cost
+                self.upgrades["thrust"] += 1
+                for s in self.owned_ships:
+                    self._apply_ship_upgrades(s)
+                self.sfx.play("capture")
+            elif key == pygame.K_2 and self.salvage >= upg_cost:
+                self.salvage -= upg_cost
+                self.upgrades["armor"] += 1
+                self.sfx.play("capture")
+            elif key == pygame.K_3 and self.salvage >= upg_cost:
+                self.salvage -= upg_cost
+                self.upgrades["emp"] += 1
+                self.sfx.play("capture")
+            elif key in (pygame.K_n, pygame.K_RETURN, pygame.K_SPACE):
+                self._advance_sector()
+            elif key == pygame.K_r:
                 self._reset_run()
                 self.state = GameState.SPACE
             elif key == pygame.K_ESCAPE:
@@ -231,6 +292,15 @@ class Game:
             elif key == pygame.K_m:
                 muted = self.sfx.toggle_mute()
                 self._show_toast("AUDIO: MUTED" if muted else "AUDIO: ON", 1.4)
+            elif key == pygame.K_F5:
+                save_run(self)
+                self._show_toast(f"SECTOR {self.sector} SAVED [F5]", 1.6)
+            elif key == pygame.K_F9:
+                if load_run(self):
+                    self.space_camera.snap(self.active_ship.x, self.active_ship.y, WORLD_WIDTH, WORLD_HEIGHT)
+                    self._show_toast(f"LOADED SECTOR {self.sector} [F9]", 1.8)
+                else:
+                    self._show_toast("NO SAVE FILE FOUND", 1.6)
             elif key == pygame.K_z:
                 self.active_ship.inertial_dampeners = not self.active_ship.inertial_dampeners
                 state_txt = "ON" if self.active_ship.inertial_dampeners else "OFF (DRIFT)"
@@ -273,6 +343,15 @@ class Game:
             elif key == pygame.K_m:
                 muted = self.sfx.toggle_mute()
                 self._show_toast("AUDIO: MUTED" if muted else "AUDIO: ON", 1.4)
+            elif key == pygame.K_F5:
+                save_run(self)
+                self._show_toast(f"SECTOR {self.sector} SAVED [F5]", 1.6)
+            elif key == pygame.K_F9:
+                if load_run(self):
+                    self.space_camera.snap(self.active_ship.x, self.active_ship.y, WORLD_WIDTH, WORLD_HEIGHT)
+                    self._show_toast(f"LOADED SECTOR {self.sector} [F9]", 1.8)
+                else:
+                    self._show_toast("NO SAVE FILE FOUND", 1.6)
             elif key == pygame.K_1:
                 self.interior_session.boarder.set_weapon("pistol")
             elif key == pygame.K_2:
@@ -297,7 +376,9 @@ class Game:
     def _fire_emp(self) -> None:
         if self.emp_cooldown > 0.0:
             return
-        self.emp_cooldown = 3.5
+        emp_lvl = self.upgrades.get("emp", 0)
+        self.emp_cooldown = max(1.5, 3.5 - 0.5 * emp_lvl)
+        emp_dur = 8.0 + 1.5 * emp_lvl
         self.emp_wave_timer = 0.35
         self.emp_wave_origin = (self.active_ship.x, self.active_ship.y)
         self.sfx.play("breach")
@@ -317,10 +398,10 @@ class Game:
                 continue
             d = math.hypot(e.x - self.active_ship.x, e.y - self.active_ship.y)
             if d <= self.active_ship.radius + e.radius + 140.0:
-                e.apply_emp(8.0)
+                e.apply_emp(emp_dur)
                 hits += 1
         if hits > 0:
-            self._show_toast(f"EMP HIT! {hits} SHIP(S) DISABLED (8s)", 2.0)
+            self._show_toast(f"EMP HIT! {hits} SHIP(S) DISABLED ({emp_dur:.0f}s)", 2.0)
 
     def _trigger_breach_cut(self) -> None:
         if self.breach_minigame is None:
@@ -472,6 +553,9 @@ class Game:
             elif outcome == "cleared":
                 captured_ship = self.interior_session.target_ship
                 captured_ship.mark_captured()
+                self._apply_ship_upgrades(captured_ship)
+                reward = {"scout": 25, "corvette": 40, "frigate": 60}.get(captured_ship.variant, 35)
+                self.salvage += reward
                 self.sfx.play("capture")
                 self.docking.undock()
                 if captured_ship not in self.owned_ships:
@@ -484,7 +568,7 @@ class Game:
                 if remaining == 0:
                     self.state = GameState.VICTORY
                 else:
-                    self._show_toast(f"CAPTURED {captured_ship.name}! [TAB] TO SWITCH", 3.2)
+                    self._show_toast(f"CAPTURED {captured_ship.name}! +{reward} SLV", 3.2)
                     self.state = GameState.SPACE
 
     def _draw(self) -> None:
@@ -556,6 +640,8 @@ class Game:
                     elapsed=self.elapsed,
                     fleet_mode=self.fleet_mode,
                     muted=self.sfx.muted,
+                    sector=self.sector,
+                    salvage=self.salvage,
                 )
 
         elif self.state == GameState.INTERIOR or (
@@ -575,6 +661,8 @@ class Game:
                     interior_session=self.interior_session,
                     fleet_mode=self.fleet_mode,
                     muted=self.sfx.muted,
+                    sector=self.sector,
+                    salvage=self.salvage,
                 )
 
         if self.state == GameState.PAUSED:
@@ -600,11 +688,19 @@ class Game:
             self.starfield.draw(self.canvas, self.space_camera.x, self.space_camera.y)
             for asteroid in self.starfield.asteroids:
                 asteroid.draw(self.canvas, self.space_camera)
+            t_lvl = self.upgrades["thrust"]
+            a_lvl = self.upgrades["armor"]
+            e_lvl = self.upgrades["emp"]
             self.hud.draw_center_screen(
                 self.canvas,
-                "SECTOR CAPTURED!",
-                "ALL HOSTILE SHIPS COMMANDEERED",
-                [f"FINAL FLEET SIZE: {len(self.owned_ships)} SHIPS", "", "PRESS [R] OR [ENTER] TO PLAY AGAIN"],
+                f"SECTOR {self.sector} CLEARED!",
+                f"FLEET: {len(self.owned_ships)} SHIPS   |   SALVAGE: {self.salvage}",
+                [
+                    f"[1] THRUST +8% (30 SLV)  LV.{t_lvl}",
+                    f"[2] SUIT HP +15 (30 SLV) LV.{a_lvl}",
+                    f"[3] EMP BOOST (30 SLV)   LV.{e_lvl}",
+                    f"[N / ENTER] WARP TO SECTOR {self.sector + 1}   [R] NEW RUN",
+                ],
                 title_color=GREEN,
             )
 

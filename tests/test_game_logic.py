@@ -1,6 +1,8 @@
 """Smoke and unit tests for core game systems."""
 
 import os
+from pathlib import Path
+import tempfile
 import unittest
 
 os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
@@ -18,6 +20,8 @@ from src.entities.player_boarder import PlayerBoarder
 from src.entities.enemy_soldier import EnemySoldier
 from src.systems.combat import CombatSystem
 from src.audio import SoundBank
+from src.world.spawner import spawn_sector_enemies
+from src.systems.save_load import save_run, load_run
 from src.game import _resolve_ship_collision
 
 
@@ -241,6 +245,59 @@ class TestPixelBreach(unittest.TestCase):
         for _ in range(30):
             escort.update_fleet_ai(1 / 60.0, lead, [enemy], slot_idx=1)
         self.assertLess(abs(enemy.x - escort.x), start_dist_enemy)
+
+    def test_multi_sector_spawner_and_save_load_roundtrip(self) -> None:
+        s1 = spawn_sector_enemies(1100, 900, sector=1)
+        s2 = spawn_sector_enemies(1100, 900, sector=2)
+        self.assertGreater(len(s2), len(s1))
+        self.assertTrue(s2[0].name.startswith("S2-"))
+
+        class DummyGame:
+            def __init__(self) -> None:
+                self.sector = 2
+                self.salvage = 95
+                self.upgrades = {"thrust": 2, "armor": 1, "emp": 1}
+                self.fleet_mode = "FOLLOW"
+                self.elapsed = 123.4
+                self.active_ship_idx = 0
+                lead = Ship("VANGUARD-0", 400, 400, angle=45.0, faction="player", variant="corvette")
+                lead.fleet_mode = "FOLLOW"
+                self.owned_ships = [lead]
+                self.enemy_ships = [EnemyShip("S2-RAIDER-1", 800, 600, variant="frigate", seed=99)]
+                self.enemy_ships[0].apply_emp(5.0)
+                self.docking = DockingSystem()
+                from src.systems.particles import SpaceParticleSystem
+                self.space_particles = SpaceParticleSystem()
+                self.interior_session = None
+                self.breach_minigame = None
+                self.entering_interior = False
+                self.entering_target = None
+
+            def _apply_ship_upgrades(self, ship: Ship) -> None:
+                t_lvl = self.upgrades.get("thrust", 0)
+                ship.thrust_mult = ship.base_thrust_mult * (1.0 + 0.08 * t_lvl)
+                ship.speed_mult = ship.base_speed_mult * (1.0 + 0.05 * t_lvl)
+
+        g1 = DummyGame()
+        g2 = DummyGame()
+        g2.sector = 1
+        g2.salvage = 0
+        g2.upgrades = {"thrust": 0, "armor": 0, "emp": 0}
+        g2.fleet_mode = "GUARD"
+        g2.owned_ships = [Ship("RESET", 100, 100)]
+        g2.enemy_ships = []
+
+        with tempfile.TemporaryDirectory() as tmp:
+            save_path = Path(tmp) / "test_save.json"
+            save_run(g1, path=save_path)
+            self.assertTrue(load_run(g2, path=save_path))
+            self.assertEqual(g2.sector, 2)
+            self.assertEqual(g2.salvage, 95)
+            self.assertEqual(g2.upgrades["thrust"], 2)
+            self.assertEqual(g2.fleet_mode, "FOLLOW")
+            self.assertEqual(g2.owned_ships[0].name, "VANGUARD-0")
+            self.assertGreater(g2.owned_ships[0].thrust_mult, g2.owned_ships[0].base_thrust_mult)
+            self.assertEqual(g2.enemy_ships[0].ai_state, "DISABLED")
 
 
 if __name__ == "__main__":
