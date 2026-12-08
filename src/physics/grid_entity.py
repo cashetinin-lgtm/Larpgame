@@ -218,25 +218,25 @@ class GridEntity:
 
                 drive = max(0.0, thrust_fwd * dir_lx + thrust_strafe * dir_ly)
                 if drive > 0.0:
-                    f_local_x = dir_lx * d.thrust_n * drive * 0.008
-                    f_local_y = dir_ly * d.thrust_n * drive * 0.008
+                    f_local_x = dir_lx * d.thrust_n * drive * 1.65
+                    f_local_y = dir_ly * d.thrust_n * drive * 1.65
                     rx = (gx - self.com_gx) * TILE_SIZE
                     ry = (gy - self.com_gy) * TILE_SIZE
-                    total_torque += (rx * (-f_local_y) - ry * f_local_x) * 0.04
+                    total_torque += (rx * (-f_local_y) - ry * f_local_x) * 0.015
 
                     total_fx += f_local_x * cos_a - f_local_y * sin_a
                     total_fy += f_local_x * sin_a + f_local_y * cos_a
 
             if d.id == "cockpit" and b.build_progress >= 1.0:
                 # Built-in RCS micro-thrusters for reverse & strafe maneuvering
-                rcs_x = min(0.0, thrust_fwd) * 90.0
-                rcs_y = thrust_strafe * 90.0
+                rcs_x = min(0.0, thrust_fwd) * self.total_mass * 150.0
+                rcs_y = thrust_strafe * self.total_mass * 140.0
                 total_fx += rcs_x * cos_a - rcs_y * sin_a
                 total_fy += rcs_x * sin_a + rcs_y * cos_a
 
             if d.gyro_torque > 0.0 and b.build_progress >= 1.0:
                 has_gyro = True
-                total_torque += rot_input * d.gyro_torque * 0.05
+                total_torque += rot_input * d.gyro_torque * 5.0
 
         # Gyroscope auto-trims unwanted CoM torque when dampeners are active
         if self.dampeners and has_gyro and rot_input == 0.0:
@@ -245,6 +245,11 @@ class GridEntity:
         # Linear acceleration a = F / m
         self.vx += (total_fx / self.total_mass) * dt
         self.vy += (total_fy / self.total_mass) * dt
+        spd = math.hypot(self.vx, self.vy)
+        if spd > 260.0:
+            s = 260.0 / spd
+            self.vx *= s
+            self.vy *= s
 
         # Angular acceleration alpha = tau / I
         self.omega += (total_torque / self.moment_of_inertia) * 57.3 * dt
@@ -252,14 +257,14 @@ class GridEntity:
         # Inertial Dampeners counter-fire to stabilize drift
         if self.dampeners:
             if thrust_fwd == 0.0 and thrust_strafe == 0.0:
-                damp = 0.96 ** (dt * 60.0)
+                damp = 0.94 ** (dt * 60.0)
                 self.vx *= damp
                 self.vy *= damp
             if rot_input == 0.0:
-                ang_damp = 0.90 ** (dt * 60.0)
+                ang_damp = 0.84 ** (dt * 60.0)
                 self.omega *= ang_damp
 
-        self.omega = max(-220.0, min(220.0, self.omega))
+        self.omega = max(-180.0, min(180.0, self.omega))
 
     def step_physics(self, dt: float) -> None:
         if self.is_static:
