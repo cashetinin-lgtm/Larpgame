@@ -14,6 +14,9 @@ from src.systems.docking import DockingSystem
 from src.systems.breach_minigame import BreachMinigame
 from src.interior.map import InteriorMap, BREACH, FLOOR, BRIDGE, CRATE, WALL
 from src.interior.interior_state import InteriorSession, CompositeDeck
+from src.entities.player_boarder import PlayerBoarder
+from src.entities.enemy_soldier import EnemySoldier
+from src.systems.combat import CombatSystem
 from src.game import _resolve_ship_collision
 
 
@@ -159,6 +162,62 @@ class TestPixelBreach(unittest.TestCase):
         self.assertTrue(imap.damage_crate(6, 4, 25))
         self.assertEqual(imap.tile_at(6, 4), FLOOR)
         self.assertTrue(imap.has_line_of_sight(5 * 16 + 8, 4 * 16 + 8, 7 * 16 + 8, 4 * 16 + 8))
+
+    def test_boarder_weapons_and_stealth_takedown(self) -> None:
+        imap = InteriorMap(variant="corvette", seed=3)
+        for r in range(3, 6):
+            for c in range(3, 8):
+                imap.grid[r][c] = FLOOR
+        boarder = PlayerBoarder(4 * 16 + 8, 4 * 16 + 8)
+        combat = CombatSystem()
+
+        # Shotgun consumes 1 shell and spawns multiple pellets
+        boarder.set_weapon("shotgun")
+        before_shells = boarder.shotgun_ammo
+        keys = pygame.key.get_pressed()
+        boarder.update(0.016, keys, imap, (7 * 16 + 8, 4 * 16 + 8), True, combat)
+        self.assertEqual(boarder.shotgun_ammo, before_shells - 1)
+        self.assertGreaterEqual(len(combat.bullets), 3)
+
+        # Reload refills shotgun shells
+        boarder.start_reload()
+        boarder.update(1.5, keys, imap, None, False, combat)
+        self.assertEqual(boarder.shotgun_ammo, boarder.shotgun_max)
+
+        # Baton behind enemy deals stealth instant takedown
+        enemy = EnemySoldier(5 * 16 + 8, 4 * 16 + 8, seed=1, role="rifleman")
+        enemy.aim_angle = 0.0  # facing right; boarder is to the left (behind)
+        boarder.set_weapon("baton")
+        boarder.shoot_cd = 0.0
+        boarder.update(0.016, keys, imap, (enemy.x, enemy.y), True, combat, soldiers=[enemy])
+        self.assertFalse(enemy.alive)
+
+    def test_enemy_roles_shield_and_medic(self) -> None:
+        shield = EnemySoldier(100, 100, seed=1, role="shield")
+        shield.aim_angle = 0.0  # facing right
+        start_hp = shield.hp
+        # Bullet flying left (pi) hits the front of a right-facing shield
+        import math
+        shield.take_damage(20, from_angle=math.pi)
+        frontal_dmg = start_hp - shield.hp
+        shield.hp = start_hp
+        # Bullet flying right (0) hits from behind
+        shield.take_damage(20, from_angle=0.0)
+        back_dmg = start_hp - shield.hp
+        self.assertLess(frontal_dmg, back_dmg)
+
+        imap = InteriorMap(variant="frigate", seed=2)
+        for r in range(2, 7):
+            for c in range(2, 8):
+                imap.grid[r][c] = FLOOR
+        medic = EnemySoldier(4 * 16 + 8, 4 * 16 + 8, seed=2, role="medic")
+        ally = EnemySoldier(4 * 16 + 24, 4 * 16 + 8, seed=3, role="rifleman")
+        ally.hp = max(1, ally.max_hp - 30)
+        boarder = PlayerBoarder(20 * 16, 20 * 16)
+        combat = CombatSystem()
+        medic.heal_cd = 0.0
+        medic.update(0.1, imap, boarder, combat, squad=[medic, ally])
+        self.assertGreater(ally.hp, ally.max_hp - 30)
 
 
 if __name__ == "__main__":

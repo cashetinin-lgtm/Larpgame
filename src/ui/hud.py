@@ -113,16 +113,29 @@ class HUD:
         boosting = getattr(active_ship, "boosting", False)
         docked = docking.is_docked()
 
-        buttons = [
-            ("INERT", "Z", inertia_on, CYAN),
-            ("BOOST", "SHF", boosting, YELLOW),
-            ("EMP", "SPC", not docked and interior_session is None, CYAN),
-            ("SEAT", "F", interior_session is not None, CYAN),
-            ("HELM", "TAB", len(owned_ships) > 1, GREEN),
-            ("DOCK", "E", docked or docking.candidate_ready, ORANGE if docked else GREEN),
-            ("UNDK", "Q", docked, ORANGE),
-            ("HELP", "F1", self.show_help, CYAN),
-        ]
+        if interior_session is not None:
+            wpn = interior_session.boarder.weapon
+            reloading = interior_session.boarder.reload_timer > 0.0
+            buttons = [
+                ("PISTL", "1", wpn == "pistol", CYAN),
+                ("SHOTG", "2", wpn == "shotgun", YELLOW),
+                ("BATON", "3", wpn == "baton", GREEN),
+                ("RLD", "R", reloading, ORANGE),
+                ("SEAT", "F", True, CYAN),
+                ("HELM", "TAB", len(owned_ships) > 1, GREEN),
+                ("HELP", "F1", self.show_help, CYAN),
+            ]
+        else:
+            buttons = [
+                ("INERT", "Z", inertia_on, CYAN),
+                ("BOOST", "SHF", boosting, YELLOW),
+                ("EMP", "SPC", not docked, CYAN),
+                ("SEAT", "F", False, CYAN),
+                ("HELM", "TAB", len(owned_ships) > 1, GREEN),
+                ("DOCK", "E", docked or docking.candidate_ready, ORANGE if docked else GREEN),
+                ("UNDK", "Q", docked, ORANGE),
+                ("HELP", "F1", self.show_help, CYAN),
+            ]
         total_w = len(buttons) * btn_w + (len(buttons) - 1) * gap
         start_x = (INTERNAL_WIDTH - 154 - total_w) // 2 + 6
         # Thin MineEngineer-style meter strip above hotbar (speed + EVA HP)
@@ -163,12 +176,25 @@ class HUD:
             rem = interior_session.remaining_enemies()
             hp_col = GREEN if b.hp > 40 else (YELLOW if b.hp > 20 else RED)
             self._draw_text(surface, f"EVA HP:{b.hp:3d}/{b.max_hp}", (px_box + 5, py_box + 26), hp_col, font=self.font_xs)
+            wpn = b.weapon
+            if wpn == "shotgun":
+                if b.reload_timer > 0.0:
+                    wpn_txt = f"SHG {b.shotgun_ammo}/{b.shotgun_max} RLD"
+                    wpn_col = ORANGE
+                else:
+                    wpn_txt = f"SHG {b.shotgun_ammo}/{b.shotgun_max}"
+                    wpn_col = YELLOW if b.shotgun_ammo > 0 else RED
+            elif wpn == "baton":
+                wpn_txt = "BATON [MEL]"
+                wpn_col = GREEN
+            else:
+                wpn_txt = "PISTOL [INF]"
+                wpn_col = CYAN
             if interior_session.target_ship is not None:
                 self._draw_text(surface, f"CREW LEFT: {rem}", (px_box + 5, py_box + 36), RED if rem > 0 else GREEN, font=self.font_xs)
-                self._draw_text(surface, "BRIDGE OPEN", (px_box + 5, py_box + 48), CYAN, font=self.font_xs)
             else:
                 self._draw_text(surface, f"FLT {len(owned_ships)}  HST {hostiles}", (px_box + 5, py_box + 36), WHITE, font=self.font_xs)
-                self._draw_text(surface, "ON DECK", (px_box + 5, py_box + 48), GREEN, font=self.font_xs)
+            self._draw_text(surface, wpn_txt, (px_box + 5, py_box + 48), wpn_col, font=self.font_xs)
         else:
             self._draw_text(surface, f"CLS {active_ship.variant.upper()}", (px_box + 5, py_box + 26), CYAN, font=self.font_xs)
             self._draw_text(surface, f"FLT {len(owned_ships)}  HST {hostiles}", (px_box + 5, py_box + 36), GREEN if hostiles == 0 else WHITE, font=self.font_xs)

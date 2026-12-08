@@ -103,7 +103,8 @@ class CombatSystem:
             if b.owner == "player":
                 for s in soldiers:
                     if s.alive and s.rect.colliderect(b_rect):
-                        s.take_damage(b.damage)
+                        from_angle = math.atan2(b.vy, b.vx)
+                        s.take_damage(b.damage, from_angle=from_angle)
                         self.spawn_sparks(b.x, b.y, RED if s.alive else ORANGE, count=7)
                         if self.sfx is not None:
                             self.sfx.play("hit")

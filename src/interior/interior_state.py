@@ -189,10 +189,19 @@ class InteriorSession:
                 self.soldiers = []
             else:
                 if not hasattr(target_ship, "interior_soldiers"):
-                    target_ship.interior_soldiers = [
-                        EnemySoldier(sx, sy, seed=target_ship.interior_seed + idx * 19)
-                        for idx, (sx, sy) in enumerate(target_ship.interior_map.enemy_spawns)
-                    ]
+                    variant = getattr(target_ship, "variant", "scout")
+                    soldiers = []
+                    for idx, (sx, sy) in enumerate(target_ship.interior_map.enemy_spawns):
+                        if idx == 1 and variant in ("corvette", "frigate"):
+                            role = "shield"
+                        elif idx == 2 and variant == "frigate":
+                            role = "medic"
+                        else:
+                            role = "rifleman"
+                        soldiers.append(
+                            EnemySoldier(sx, sy, seed=target_ship.interior_seed + idx * 19, role=role)
+                        )
+                    target_ship.interior_soldiers = soldiers
                 self.soldiers: list[EnemySoldier] = target_ship.interior_soldiers
             enemy_map = target_ship.interior_map
         else:
@@ -248,9 +257,17 @@ class InteriorSession:
         fire_pressed: bool,
     ) -> str | None:
         self.light_time += dt
-        self.boarder.update(dt, keys, self.deck, aim_world, fire_pressed, self.combat)
+        self.boarder.update(
+            dt,
+            keys,
+            self.deck,
+            aim_world,
+            fire_pressed,
+            self.combat,
+            soldiers=self.soldiers,
+        )
         for s in self.soldiers:
-            s.update(dt, self.deck, self.boarder, self.combat)
+            s.update(dt, self.deck, self.boarder, self.combat, squad=self.soldiers)
 
         self.combat.update(dt, self.deck, self.boarder, self.soldiers)
         self.camera.follow(self.boarder.x, self.boarder.y, dt, smooth=10.0)

@@ -258,6 +258,14 @@ class Game:
         if self.state == GameState.INTERIOR and self.interior_session is not None:
             if key == pygame.K_F1:
                 self.hud.show_help = not self.hud.show_help
+            elif key == pygame.K_1:
+                self.interior_session.boarder.set_weapon("pistol")
+            elif key == pygame.K_2:
+                self.interior_session.boarder.set_weapon("shotgun")
+            elif key == pygame.K_3:
+                self.interior_session.boarder.set_weapon("baton")
+            elif key == pygame.K_r:
+                self.interior_session.boarder.start_reload()
             elif key == pygame.K_f:
                 helm_ship = self.interior_session.helm_at_player()
                 if helm_ship is not None:
