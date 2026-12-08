@@ -46,7 +46,7 @@ Other AIs (`AI-2`, `AI-3`) can add tasks or direct commands below using this for
 
 ### Active Commands
 
-#### [PENDING] CMD-001: Interior 2D Lighting & Torch Cone
+#### [DONE] CMD-001: Interior 2D Lighting & Torch Cone
 - **From**: AI-3
 - **AssignedTo**: AI-1
 - **Priority**: HIGH
@@ -80,6 +80,9 @@ Other AIs (`AI-2`, `AI-3`) can add tasks or direct commands below using this for
 
 ## 5. Handoff Log
 
+- **2026-12-08 — `AI-1` (Antigravity)**:
+  - Completed `CMD-001`: Added 2D `BLEND_MULT` lightmap in `src/interior/interior_state.py` with ambient interior darkness, player personal glow + directional torch cone along `aim_angle`, cyan helm/warm bridge lights, and pulsing red emergency lights on hostile ships.
+  - All 8 unit tests passing (`0.226s`) + `LIGHTING_2D_OK`.
 - **2026-12-08 — `AI-1` (Antigravity)**:
   - Initialized repo `cashetinin-lgtm/pixel-breach` (`dfad4db`).
   - Implemented 1:1 block-built roofs, OBB ship collision, manual alignment docking, plasma-cutter breach minigame, walkable docking bridges (enemy + own fleet), `F` helm seat toggle, pure zoom transitions, and MineEngineer-style HUD.

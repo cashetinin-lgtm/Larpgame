@@ -1,12 +1,29 @@
 """Interior walking & boarding session supporting own ship, docking bridge, and enemy ship."""
 
+import math
 import pygame
-from settings import TILE_SIZE
+from settings import TILE_SIZE, INTERNAL_WIDTH, INTERNAL_HEIGHT
 from src.camera import Camera
 from src.entities.player_boarder import PlayerBoarder
 from src.entities.enemy_soldier import EnemySoldier
 from src.interior.map import InteriorMap, VOID, BREACH, BRIDGE, SOLID_TILES
 from src.systems.combat import CombatSystem
+
+
+def _make_light_disc(radius: int, color: tuple[int, int, int]) -> pygame.Surface:
+    """Pre-render a soft radial light disc (pre-multiplied RGB for additive lightmap)."""
+    low_r = max(12, radius // 2)
+    small = pygame.Surface((low_r * 2, low_r * 2), pygame.SRCALPHA)
+    rc, gc, bc = color
+    for y in range(low_r * 2):
+        dy = (y - low_r) / low_r
+        for x in range(low_r * 2):
+            dx = (x - low_r) / low_r
+            d2 = dx * dx + dy * dy
+            if d2 < 1.0:
+                falloff = (1.0 - d2) ** 1.8
+                small.set_at((x, y), (int(rc * falloff), int(gc * falloff), int(bc * falloff), 255))
+    return pygame.transform.smoothscale(small, (radius * 2, radius * 2))
 
 
 class CompositeDeck:
@@ -169,6 +186,12 @@ class InteriorSession:
         self.combat = CombatSystem(sfx=sfx)
         self.camera = Camera()
         self.camera.snap(self.boarder.x, self.boarder.y)
+        self.light_time = 0.0
+        self.lightmap = pygame.Surface((INTERNAL_WIDTH, INTERNAL_HEIGHT))
+        self._player_glow = _make_light_disc(44, (150, 175, 200))
+        self._warm_lamp = _make_light_disc(46, (165, 135, 95))
+        self._cyan_lamp = _make_light_disc(42, (95, 165, 200))
+        self._red_alarm = _make_light_disc(56, (190, 50, 45))
 
     def remaining_enemies(self) -> int:
         return sum(1 for s in self.soldiers if s.alive)
@@ -198,6 +221,7 @@ class InteriorSession:
         aim_world: tuple[float, float] | None,
         fire_pressed: bool,
     ) -> str | None:
+        self.light_time += dt
         self.boarder.update(dt, keys, self.deck, aim_world, fire_pressed, self.combat)
         for s in self.soldiers:
             s.update(dt, self.deck, self.boarder, self.combat)
@@ -211,9 +235,56 @@ class InteriorSession:
             return "cleared"
         return None
 
+    def _draw_lighting(self, surface: pygame.Surface) -> None:
+        # Ambient darkness (hostile ships have dimmer reddish emergency mood)
+        if self.target_ship is not None and not self.is_friendly_bridge:
+            self.lightmap.fill((82, 70, 78))
+        else:
+            self.lightmap.fill((110, 120, 140))
+
+        # Warm/cyan bulkhead & helm lamps
+        if isinstance(self.deck, CompositeDeck):
+            hx, hy = self.deck.helm_console_px
+            hsx, hsy = self.camera.world_to_screen(hx, hy)
+            self.lightmap.blit(self._cyan_lamp, self._cyan_lamp.get_rect(center=(hsx, hsy)), special_flags=pygame.BLEND_RGB_ADD)
+
+            for bc, br in self.deck.bridge_tiles:
+                bsx, bsy = self.camera.world_to_screen(bc * TILE_SIZE + 8, br * TILE_SIZE + 8)
+                self.lightmap.blit(self._warm_lamp, self._warm_lamp.get_rect(center=(bsx, bsy)), special_flags=pygame.BLEND_RGB_ADD)
+
+            if self.deck.enemy_map is not None:
+                ex, ey = self.deck.enemy_helm_console_px
+                esx, esy = self.camera.world_to_screen(ex, ey)
+                if self.is_friendly_bridge:
+                    self.lightmap.blit(self._cyan_lamp, self._cyan_lamp.get_rect(center=(esx, esy)), special_flags=pygame.BLEND_RGB_ADD)
+                else:
+                    # Pulsing red emergency lights inside hostile ship
+                    pulse = 0.55 + 0.45 * math.sin(self.light_time * 4.2)
+                    if pulse > 0.35:
+                        ew = self.deck.enemy_map.width_px
+                        eh = self.deck.enemy_map.height_px
+                        for lx, ly in ((ew * 0.3, eh * 0.5), (ew * 0.72, eh * 0.5)):
+                            lsx, lsy = self.camera.world_to_screen(lx, ly)
+                            self.lightmap.blit(self._red_alarm, self._red_alarm.get_rect(center=(lsx, lsy)), special_flags=pygame.BLEND_RGB_ADD)
+
+        # Player personal glow + directional torch cone
+        psx, psy = self.camera.world_to_screen(self.boarder.x, self.boarder.y)
+        self.lightmap.blit(self._player_glow, self._player_glow.get_rect(center=(psx, psy)), special_flags=pygame.BLEND_RGB_ADD)
+
+        cone_surf = pygame.Surface((INTERNAL_WIDTH, INTERNAL_HEIGHT))
+        ang = self.boarder.aim_angle
+        for spread, length, col in ((0.44, 130, (95, 105, 115)), (0.24, 155, (120, 130, 135))):
+            p1 = (psx + int(math.cos(ang - spread) * length), psy + int(math.sin(ang - spread) * length))
+            p2 = (psx + int(math.cos(ang + spread) * length), psy + int(math.sin(ang + spread) * length))
+            pygame.draw.polygon(cone_surf, col, [(psx, psy), p1, p2])
+        self.lightmap.blit(cone_surf, (0, 0), special_flags=pygame.BLEND_RGB_ADD)
+
+        surface.blit(self.lightmap, (0, 0), special_flags=pygame.BLEND_MULT)
+
     def draw(self, surface: pygame.Surface) -> None:
         self.deck.draw(surface, self.camera)
         for s in self.soldiers:
             s.draw(surface, self.camera)
         self.boarder.draw(surface, self.camera)
         self.combat.draw(surface, self.camera)
+        self._draw_lighting(surface)
