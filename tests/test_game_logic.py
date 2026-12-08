@@ -12,7 +12,7 @@ from src.entities.ship import Ship
 from src.entities.enemy_ship import EnemyShip
 from src.systems.docking import DockingSystem
 from src.systems.breach_minigame import BreachMinigame
-from src.interior.map import InteriorMap, BREACH, FLOOR, BRIDGE
+from src.interior.map import InteriorMap, BREACH, FLOOR, BRIDGE, CRATE, WALL
 from src.interior.interior_state import InteriorSession, CompositeDeck
 from src.game import _resolve_ship_collision
 
@@ -140,6 +140,25 @@ class TestPixelBreach(unittest.TestCase):
         enemy.update_ai(4.5, [enemy])
         self.assertEqual(enemy.ai_state, "PATROL")
         self.assertEqual(enemy.power, 100.0)
+
+    def test_procedural_rooms_20_seeds_bfs_connectivity(self) -> None:
+        for variant in ("scout", "corvette", "frigate"):
+            for seed in range(20):
+                imap = InteriorMap(variant=variant, seed=seed * 31 + 7)
+                self.assertTrue(imap.verify_connectivity(), f"Failed connectivity: {variant} seed={seed}")
+
+    def test_line_of_sight_and_destructible_crate(self) -> None:
+        imap = InteriorMap(variant="corvette", seed=1)
+        # Force a clear corridor with a crate in between
+        imap.grid[4][5] = FLOOR
+        imap.grid[4][6] = CRATE
+        imap.crate_hp[(6, 4)] = 50
+        imap.grid[4][7] = FLOOR
+        self.assertFalse(imap.has_line_of_sight(5 * 16 + 8, 4 * 16 + 8, 7 * 16 + 8, 4 * 16 + 8))
+        self.assertFalse(imap.damage_crate(6, 4, 25))
+        self.assertTrue(imap.damage_crate(6, 4, 25))
+        self.assertEqual(imap.tile_at(6, 4), FLOOR)
+        self.assertTrue(imap.has_line_of_sight(5 * 16 + 8, 4 * 16 + 8, 7 * 16 + 8, 4 * 16 + 8))
 
 
 if __name__ == "__main__":

@@ -59,6 +59,12 @@ class EnemySoldier:
         if dist > SOLDIER_AGGRO_RANGE:
             return
 
+        has_los = not hasattr(interior_map, "has_line_of_sight") or interior_map.has_line_of_sight(
+            self.x, self.y, boarder.x, boarder.y
+        )
+        if not has_los:
+            return
+
         self.aim_angle = math.atan2(dy, dx)
 
         self._strafe_timer -= dt

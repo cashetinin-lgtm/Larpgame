@@ -95,7 +95,8 @@ class CombatSystem:
 
             b_rect = pygame.Rect(int(b.x) - 1, int(b.y) - 1, 3, 3)
             if interior_map.collides_rect(b_rect):
-                self.spawn_sparks(b.x, b.y, YELLOW, count=4)
+                broke = hasattr(interior_map, "damage_crate_at") and interior_map.damage_crate_at(b.x, b.y, b.damage)
+                self.spawn_sparks(b.x, b.y, (175, 130, 80) if broke else YELLOW, count=8 if broke else 4)
                 continue
 
             hit = False

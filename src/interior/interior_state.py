@@ -116,6 +116,32 @@ class CompositeDeck:
                     return True
         return False
 
+    def damage_crate_at(self, wx: float, wy: float, dmg: int) -> bool:
+        col = int(math.floor(wx / TILE_SIZE))
+        row = int(math.floor(wy / TILE_SIZE))
+        pc = col - self.player_offset[0]
+        pr = row - self.player_offset[1]
+        if self.player_map.damage_crate(pc, pr, dmg):
+            return True
+        if self.enemy_map is not None:
+            ec = col - self.enemy_offset[0]
+            er = row - self.enemy_offset[1]
+            return self.enemy_map.damage_crate(ec, er, dmg)
+        return False
+
+    def has_line_of_sight(self, x1: float, y1: float, x2: float, y2: float) -> bool:
+        dist = math.hypot(x2 - x1, y2 - y1)
+        if dist < 4.0:
+            return True
+        steps = max(2, int(dist / 6.0))
+        for i in range(1, steps):
+            t = i / steps
+            px = x1 + (x2 - x1) * t
+            py = y1 + (y2 - y1) * t
+            if self.tile_at(int(math.floor(px / TILE_SIZE)), int(math.floor(py / TILE_SIZE))) in SOLID_TILES:
+                return False
+        return True
+
     def draw(self, surface: pygame.Surface, camera) -> None:
         # Draw bridge tiles first
         for bc, br in self.bridge_tiles:

@@ -1,5 +1,7 @@
 """16x16 tile-grid interior map generator and renderer for boarded ships."""
 
+from collections import deque
+import math
 import random
 import pygame
 from settings import TILE_SIZE, DARK_GRAY, GRAY, ORANGE, CYAN, BLUE, WHITE
@@ -13,6 +15,7 @@ CONSOLE = 5
 BRIDGE = 6
 
 SOLID_TILES = {VOID, WALL, CRATE, CONSOLE}
+WALKABLE_TILES = {FLOOR, BREACH, BRIDGE}
 
 
 class InteriorMap:
@@ -52,24 +55,36 @@ class InteriorMap:
                 else:
                     self.grid[r][c] = FLOOR
 
-        # Add internal bulkhead walls with doorways to create rooms
-        mid_c = self.cols // 2
+        # Procedural internal bulkheads with doorways per seed (engine bay, cargo bay, bridge)
+        mid_c = max(4, min(self.cols - 5, self.cols // 2 + rng.randint(-1, 1)))
+        door_r1 = rng.choice([2, self.rows // 2, self.rows - 3])
+        door_r2 = self.rows // 2
         for r in range(1, self.rows - 1):
-            if self.grid[r][mid_c] == FLOOR:
-                if r not in (self.rows // 2, self.rows // 2 - 1):
-                    self.grid[r][mid_c] = WALL
+            if self.grid[r][mid_c] == FLOOR and r not in (door_r1, door_r2):
+                self.grid[r][mid_c] = WALL
 
-        if variant == "frigate":
-            q1 = self.cols // 3
-            for r in range(1, self.rows - 1):
-                if self.grid[r][q1] == FLOOR and r not in (2, self.rows - 3):
-                    self.grid[r][q1] = WALL
+        if variant in ("corvette", "frigate"):
+            q1 = max(3, self.cols // 3 + rng.randint(-1, 0))
+            if abs(q1 - mid_c) >= 2:
+                q1_door = rng.choice([2, self.rows // 2, self.rows - 3])
+                for r in range(1, self.rows - 1):
+                    if self.grid[r][q1] == FLOOR and r != q1_door:
+                        self.grid[r][q1] = WALL
+
+        # Optional horizontal sub-room divider in larger ships
+        if variant == "frigate" and rng.random() < 0.75:
+            sub_r = rng.choice([3, self.rows - 4])
+            sub_door_c = rng.randint(mid_c + 1, self.cols - 4)
+            for c in range(mid_c + 1, self.cols - 3):
+                if self.grid[sub_r][c] == FLOOR and c != sub_door_c:
+                    self.grid[sub_r][c] = WALL
 
         # Bridge console / pilot seat at the nose
         nose_c = self.cols - 3
         mid_r = self.rows // 2
         if self.grid[mid_r][nose_c] == FLOOR:
             self.grid[mid_r][nose_c] = CONSOLE
+        self.grid[mid_r][nose_c - 1] = FLOOR
         self.console_tile = (nose_c, mid_r)
         self.helm_stand_px = (
             (nose_c - 1) * TILE_SIZE + TILE_SIZE / 2,
@@ -89,13 +104,14 @@ class InteriorMap:
             (breach_r - 1) * TILE_SIZE + TILE_SIZE / 2,
         )
 
-        # Place cover crates on floor tiles away from spawn and doorways
+        # Place destructible cover crates away from doorways & spawn
+        self.crate_hp: dict[tuple[int, int], int] = {}
         floor_candidates: list[tuple[int, int]] = []
         for r in range(2, self.rows - 2):
-            for c in range(2, self.cols - 3):
+            for c in range(2, self.cols - 4):
                 if self.grid[r][c] != FLOOR:
                     continue
-                if abs(c - breach_c) <= 1 and abs(r - (breach_r - 1)) <= 1:
+                if abs(c - breach_c) <= 1 and (r <= 2 or r >= breach_r - 2):
                     continue
                 if c in (mid_c - 1, mid_c, mid_c + 1):
                     continue
@@ -105,23 +121,105 @@ class InteriorMap:
         crate_target = 3 if variant == "scout" else (6 if variant == "frigate" else 4)
         for c, r in floor_candidates[:crate_target]:
             self.grid[r][c] = CRATE
+            self.crate_hp[(c, r)] = 50
 
-        # Enemy spawn points on the right/upper half of the ship
+        # Ensure 100% connectivity via BFS flood-fill (open blocked partitions if needed)
+        self._ensure_connectivity()
+
+        # Enemy spawn points on reachable floor tiles away from breach
+        reachable = self._bfs_reachable((breach_c, breach_r - 1))
         enemy_candidates = [
             (c, r)
             for (c, r) in floor_candidates[crate_target:]
-            if c >= self.cols // 3 and (abs(c - breach_c) + abs(r - breach_r)) > 4
+            if (c, r) in reachable and c >= self.cols // 3 and (abs(c - breach_c) + abs(r - breach_r)) > 4
         ]
         if len(enemy_candidates) < enemy_count:
             enemy_candidates = [
                 (c, r)
-                for (c, r) in floor_candidates[crate_target:]
-                if (c, r) != (breach_c, breach_r - 1)
+                for (c, r) in reachable
+                if self.grid[r][c] == FLOOR and (c, r) != (breach_c, breach_r - 1) and (c, r) != (nose_c - 1, mid_r)
             ]
+            rng.shuffle(enemy_candidates)
         self.enemy_spawns: list[tuple[float, float]] = [
             (c * TILE_SIZE + TILE_SIZE / 2, r * TILE_SIZE + TILE_SIZE / 2)
             for c, r in enemy_candidates[:enemy_count]
         ]
+
+    def _bfs_reachable(self, start: tuple[int, int]) -> set[tuple[int, int]]:
+        visited: set[tuple[int, int]] = set()
+        if self.tile_at(*start) not in WALKABLE_TILES:
+            return visited
+        q = deque([start])
+        visited.add(start)
+        while q:
+            cx, cy = q.popleft()
+            for nx, ny in ((cx + 1, cy), (cx - 1, cy), (cx, cy + 1), (cx, cy - 1)):
+                if (nx, ny) not in visited and self.tile_at(nx, ny) in WALKABLE_TILES:
+                    visited.add((nx, ny))
+                    q.append((nx, ny))
+        return visited
+
+    def _ensure_connectivity(self) -> None:
+        start = (self.breach_tile[0], self.breach_tile[1] - 1)
+        targets = [
+            (self.top_airlock_tile[0], 1),
+            (self.console_tile[0] - 1, self.console_tile[1]),
+        ]
+        for tx, ty in targets:
+            reachable = self._bfs_reachable(start)
+            if (tx, ty) in reachable:
+                continue
+            # Carve shortest orthogonal path through internal walls (preserving outer hull)
+            cx, cy = start
+            while cx != tx:
+                cx += 1 if tx > cx else -1
+                if 1 <= cx < self.cols - 1 and 1 <= cy < self.rows - 1 and self.grid[cy][cx] in (WALL, CRATE):
+                    self.grid[cy][cx] = FLOOR
+                    self.crate_hp.pop((cx, cy), None)
+            while cy != ty:
+                cy += 1 if ty > cy else -1
+                if 1 <= cx < self.cols - 1 and 1 <= cy < self.rows - 1 and self.grid[cy][cx] in (WALL, CRATE):
+                    self.grid[cy][cx] = FLOOR
+                    self.crate_hp.pop((cx, cy), None)
+
+    def verify_connectivity(self) -> bool:
+        start = (self.breach_tile[0], self.breach_tile[1] - 1)
+        reachable = self._bfs_reachable(start)
+        if (self.top_airlock_tile[0], 1) not in reachable:
+            return False
+        if (self.console_tile[0] - 1, self.console_tile[1]) not in reachable:
+            return False
+        for sx, sy in self.enemy_spawns:
+            if (int(sx // TILE_SIZE), int(sy // TILE_SIZE)) not in reachable:
+                return False
+        return True
+
+    def damage_crate(self, col: int, row: int, dmg: int) -> bool:
+        if self.tile_at(col, row) != CRATE:
+            return False
+        hp = self.crate_hp.get((col, row), 50) - dmg
+        if hp <= 0:
+            self.grid[row][col] = FLOOR
+            self.crate_hp.pop((col, row), None)
+            return True
+        self.crate_hp[(col, row)] = hp
+        return False
+
+    def damage_crate_at(self, wx: float, wy: float, dmg: int) -> bool:
+        return self.damage_crate(int(math.floor(wx / TILE_SIZE)), int(math.floor(wy / TILE_SIZE)), dmg)
+
+    def has_line_of_sight(self, x1: float, y1: float, x2: float, y2: float) -> bool:
+        dist = math.hypot(x2 - x1, y2 - y1)
+        if dist < 4.0:
+            return True
+        steps = max(2, int(dist / 6.0))
+        for i in range(1, steps):
+            t = i / steps
+            px = x1 + (x2 - x1) * t
+            py = y1 + (y2 - y1) * t
+            if self.is_solid(int(math.floor(px / TILE_SIZE)), int(math.floor(py / TILE_SIZE))):
+                return False
+        return True
 
     def tile_at(self, col: int, row: int) -> int:
         if 0 <= row < self.rows and 0 <= col < self.cols:
