@@ -1,0 +1,128 @@
+"""Smoke and unit tests for core game systems."""
+
+import os
+import unittest
+
+os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
+os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
+
+import pygame
+
+from src.entities.ship import Ship
+from src.entities.enemy_ship import EnemyShip
+from src.systems.docking import DockingSystem
+from src.systems.breach_minigame import BreachMinigame
+from src.interior.map import InteriorMap, BREACH, FLOOR, BRIDGE
+from src.interior.interior_state import InteriorSession, CompositeDeck
+from src.game import _resolve_ship_collision
+
+
+class TestPixelBreach(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        pygame.init()
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        pygame.quit()
+
+    def test_ship_class_stats_and_capture(self) -> None:
+        scout = Ship("S1", 100, 100, faction="enemy", variant="scout")
+        frigate = Ship("F1", 200, 200, faction="enemy", variant="frigate")
+        self.assertGreater(scout.thrust_mult, frigate.thrust_mult)
+        self.assertFalse(scout.captured)
+        scout.mark_captured()
+        self.assertTrue(scout.captured)
+
+    def test_docking_and_undocking(self) -> None:
+        player = Ship("P", 500, 500, faction="player")
+        enemy = EnemyShip("E1", 520, 500, variant="corvette", seed=1)
+        docking = DockingSystem()
+
+        # Unaligned angle should block manual docking
+        player.angle = (enemy.angle + 90.0) % 360.0
+        docking.update(player, [enemy])
+        self.assertIs(docking.candidate_target, enemy)
+        self.assertTrue(docking.candidate_bad_angle)
+        self.assertFalse(docking.try_dock(player))
+
+        # Aligned angle and matched speed allows docking
+        player.angle = enemy.angle
+        docking.update(player, [enemy])
+        self.assertTrue(docking.candidate_ready)
+        self.assertTrue(docking.try_dock(player))
+        self.assertTrue(docking.is_docked())
+        self.assertTrue(enemy.docked_freeze)
+
+        docking.undock()
+        self.assertFalse(docking.is_docked())
+        self.assertFalse(enemy.docked_freeze)
+
+    def test_interior_map_variants_have_breach_and_spawns(self) -> None:
+        for variant in ("scout", "corvette", "frigate"):
+            imap = InteriorMap(variant=variant, seed=42)
+            bc, br = imap.breach_tile
+            self.assertEqual(imap.tile_at(bc, br), BREACH)
+            self.assertEqual(imap.tile_at(bc, br - 1), FLOOR)
+            self.assertGreater(len(imap.enemy_spawns), 0)
+
+    def test_interior_session_clears_when_enemies_defeated(self) -> None:
+        enemy = EnemyShip("E2", 600, 600, variant="scout", seed=7)
+        session = InteriorSession(enemy)
+        self.assertGreater(session.remaining_enemies(), 0)
+        for s in session.soldiers:
+            s.take_damage(999)
+        self.assertEqual(session.remaining_enemies(), 0)
+
+    def test_real_size_ship_sprite_matches_interior(self) -> None:
+        ship = Ship("F1", 400, 400, faction="enemy", variant="frigate")
+        self.assertGreaterEqual(ship.base_sprite.get_width(), ship.interior_map.cols * 8)
+        self.assertEqual(ship.base_sprite.get_height(), ship.interior_map.rows * 8)
+        ship.mark_breached()
+        self.assertTrue(ship.breached)
+
+    def test_breach_minigame_cuts_and_completes(self) -> None:
+        mg = BreachMinigame("RAIDER-1", cuts_needed=2)
+        mg.cursor = (mg.zone_start + mg.zone_end) / 2
+        self.assertEqual(mg.attempt_cut(), "hit")
+        mg.cursor = (mg.zone_start + mg.zone_end) / 2
+        self.assertEqual(mg.attempt_cut(), "complete")
+
+    def test_own_ship_walk_and_bridge_deck(self) -> None:
+        player = Ship("P", 500, 500, faction="player")
+        enemy = EnemyShip("E3", 600, 500, variant="corvette", seed=3)
+
+        # Stand up inside own ship
+        own_walk = InteriorSession(target_ship=None, player_ship=player)
+        self.assertTrue(own_walk.can_sit_at_helm())
+        self.assertEqual(own_walk.remaining_enemies(), 0)
+
+        # Bridged deck connects own ship and enemy ship
+        bridged = InteriorSession(target_ship=enemy, player_ship=player)
+        self.assertIsInstance(bridged.deck, CompositeDeck)
+        self.assertEqual(len(bridged.deck.bridge_tiles), 2)
+        for bc, br in bridged.deck.bridge_tiles:
+            self.assertEqual(bridged.deck.tile_at(bc, br), BRIDGE)
+
+        # Friendly bridge between two owned ships lets you pilot either ship
+        enemy.mark_captured()
+        friendly_bridge = InteriorSession(target_ship=enemy, player_ship=player)
+        self.assertTrue(friendly_bridge.is_friendly_bridge)
+        self.assertEqual(friendly_bridge.remaining_enemies(), 0)
+        ex, ey = friendly_bridge.deck.enemy_helm_console_px
+        friendly_bridge.boarder.x, friendly_bridge.boarder.y = ex, ey
+        self.assertIs(friendly_bridge.helm_at_player(), enemy)
+
+    def test_obb_ship_collision_prevents_overlap(self) -> None:
+        a = Ship("A", 500, 500, angle=30.0, faction="player")
+        b = Ship("B", 510, 505, angle=15.0, faction="enemy", variant="frigate")
+        a.vx = 100.0
+        b.vx = -50.0
+        collided = _resolve_ship_collision(a, b)
+        self.assertTrue(collided)
+        # After resolution, a second check should report no remaining overlap
+        self.assertFalse(_resolve_ship_collision(a, b))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,63 @@
+"""Configuration and tuning constants for Pixel Space Docking."""
+
+# Display (internal low-res surface integer-scaled to window)
+INTERNAL_WIDTH = 640
+INTERNAL_HEIGHT = 360
+SCALE = 2  # 1280x720 window
+WINDOW_TITLE = "PIXEL BREACH // Space Docking"
+FPS = 60
+
+# World dimensions (space mode)
+WORLD_WIDTH = 3600
+WORLD_HEIGHT = 2400
+STAR_COUNT = 360
+
+# Interior tile size
+TILE_SIZE = 16
+
+# Colors (pixel-art palette)
+BG_COLOR = (8, 10, 18)
+WHITE = (240, 244, 255)
+GRAY = (120, 130, 150)
+DARK_GRAY = (45, 52, 70)
+CYAN = (80, 220, 245)
+BLUE = (65, 140, 255)
+RED = (235, 75, 85)
+ORANGE = (245, 155, 65)
+YELLOW = (250, 220, 90)
+GREEN = (85, 220, 125)
+PURPLE = (165, 95, 235)
+
+# Ship physics
+PLAYER_THRUST = 210.0
+PLAYER_REVERSE_THRUST = 110.0
+PLAYER_ROT_SPEED = 200.0  # degrees per second
+PLAYER_MAX_SPEED = 185.0
+SHIP_DAMPING = 0.985  # per-frame velocity damping at 60 FPS
+
+# Enemy ship AI
+ENEMY_SHIP_COUNT = 5
+ENEMY_PATROL_SPEED = 70.0
+ENEMY_THRUST = 115.0
+ENEMY_ROT_SPEED = 95.0
+ENEMY_SEPARATION_RADIUS = 280.0
+
+# Docking & Breaching
+DOCK_RANGE_EXTRA = 28.0
+DOCK_MAX_REL_SPEED = 55.0
+DOCK_MAX_ANGLE_DIFF = 25.0
+BREACH_CUTS_REQUIRED = 3
+
+# Interior combat
+BOARDER_SPEED = 88.0
+BOARDER_MAX_HP = 100
+BOARDER_SHOOT_COOLDOWN = 0.22
+BULLET_SPEED = 240.0
+BULLET_DAMAGE = 25
+
+SOLDIER_SPEED = 48.0
+SOLDIER_MAX_HP = 50
+SOLDIER_SHOOT_COOLDOWN = 1.15
+SOLDIER_BULLET_SPEED = 155.0
+SOLDIER_DAMAGE = 15
+SOLDIER_AGGRO_RANGE = 170.0

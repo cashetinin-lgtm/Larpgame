@@ -1,0 +1,294 @@
+"""Base Ship entity with pixel-art sprite generation and 2D space physics."""
+
+import math
+import random
+import pygame
+from settings import (
+    WORLD_WIDTH,
+    WORLD_HEIGHT,
+    PLAYER_THRUST,
+    PLAYER_REVERSE_THRUST,
+    PLAYER_ROT_SPEED,
+    PLAYER_MAX_SPEED,
+    SHIP_DAMPING,
+    CYAN,
+    BLUE,
+    RED,
+    ORANGE,
+    GREEN,
+    WHITE,
+    DARK_GRAY,
+    YELLOW,
+)
+from src.interior.map import InteriorMap
+
+
+def make_ship_sprite(hull_color: tuple[int, int, int], accent_color: tuple[int, int, int], variant: str = "corvette") -> pygame.Surface:
+    """Create a block-built modular pixel-art ship pointing right (0 degrees)."""
+    surf = pygame.Surface((32, 32), pygame.SRCALPHA)
+    armor = (105, 114, 130)
+    seam = (34, 40, 52)
+    conduit = (230, 175, 65)
+
+    def block(x: int, y: int, w: int = 4, h: int = 4, col: tuple[int, int, int] = armor) -> None:
+        pygame.draw.rect(surf, col, (x, y, w, h))
+        pygame.draw.rect(surf, seam, (x, y, w, h), 1)
+
+    if variant == "scout":
+        # Compact modular scout with twin thrusters
+        for bx in (8, 12, 16, 20):
+            block(bx, 14, 4, 4, hull_color)
+        block(10, 10, 4, 4, armor)
+        block(10, 18, 4, 4, armor)
+        block(14, 14, 4, 4, conduit)
+        pygame.draw.rect(surf, accent_color, (21, 15, 3, 2))
+        pygame.draw.rect(surf, DARK_GRAY, (5, 11, 3, 3))
+        pygame.draw.rect(surf, DARK_GRAY, (5, 18, 3, 3))
+    elif variant == "frigate":
+        # Heavy industrial block-built frigate with visible power conduit
+        for bx in range(6, 26, 4):
+            for by in (8, 12, 16, 20):
+                if bx >= 22 and by in (8, 20):
+                    continue
+                col = hull_color if by in (8, 20) else armor
+                block(bx, by, 4, 4, col)
+        pygame.draw.line(surf, conduit, (10, 15), (20, 15), 2)
+        pygame.draw.rect(surf, accent_color, (22, 13, 4, 6))
+        pygame.draw.rect(surf, WHITE, (23, 14, 2, 4))
+        for ty in (9, 14, 19):
+            pygame.draw.rect(surf, DARK_GRAY, (3, ty, 3, 4))
+    else:
+        # Balanced modular corvette
+        for bx in range(7, 23, 4):
+            for by in (10, 14, 18):
+                if bx >= 19 and by in (10, 18):
+                    continue
+                col = hull_color if by in (10, 18) else armor
+                block(bx, by, 4, 4, col)
+        pygame.draw.line(surf, conduit, (9, 15), (17, 15), 2)
+        pygame.draw.rect(surf, accent_color, (19, 14, 4, 4))
+        pygame.draw.rect(surf, WHITE, (20, 15, 2, 2))
+        pygame.draw.rect(surf, DARK_GRAY, (4, 11, 3, 3))
+        pygame.draw.rect(surf, DARK_GRAY, (4, 18, 3, 3))
+    return surf
+
+
+class Ship:
+    def __init__(
+        self,
+        name: str,
+        x: float,
+        y: float,
+        angle: float = 0.0,
+        faction: str = "player",
+        variant: str = "corvette",
+    ) -> None:
+        self.name = name
+        self.x = x
+        self.y = y
+        self.vx = 0.0
+        self.vy = 0.0
+        self.angle = angle  # degrees, 0 = right, counter-clockwise in pygame
+        self.faction = faction  # "player" or "enemy"
+        self.variant = variant
+        self.radius = 12.0 if variant != "frigate" else 14.0
+
+        # Per-class handling multipliers so captured ships feel distinct
+        stats = {
+            "scout": (1.28, 1.32, 1.22),
+            "corvette": (1.0, 1.0, 1.0),
+            "frigate": (0.82, 0.72, 0.90),
+        }.get(variant, (1.0, 1.0, 1.0))
+        self.thrust_mult, self.rot_mult, self.speed_mult = stats
+
+        self.thrusting = False
+        self.reversing = False
+        self.boosting = False
+        self.turning = 0.0
+        self.inertial_dampeners = True
+        self.breached = False
+        self.captured = faction == "player"
+        self.interior_seed = hash((name, int(x), int(y))) & 0xFFFF
+        self.interior_map = InteriorMap(variant=variant, seed=self.interior_seed)
+        self._rebuild_sprite()
+        self.radius = max(self.base_sprite.get_width(), self.base_sprite.get_height()) * 0.42
+
+    def _rebuild_sprite(self) -> None:
+        if self.captured:
+            trim = GREEN if self.faction == "enemy" else CYAN
+        else:
+            trim = RED if self.variant != "frigate" else (215, 70, 90)
+        self.roof_sprite = self.interior_map.render_ship_surface(
+            wall_trim=trim,
+            breached=self.breached,
+            block_size=8,
+            roof_only=True,
+        )
+        self.interior_sprite = self.interior_map.render_ship_surface(
+            wall_trim=trim,
+            breached=self.breached,
+            block_size=8,
+            roof_only=False,
+        )
+        self.base_sprite = self.roof_sprite
+
+    def mark_breached(self) -> None:
+        self.breached = True
+        self._rebuild_sprite()
+
+    def mark_captured(self) -> None:
+        self.captured = True
+        self._rebuild_sprite()
+
+    def handle_player_input(self, keys: pygame.key.ScancodeWrapper, dt: float) -> None:
+        rot = 0.0
+        if keys[pygame.K_a] or keys[pygame.K_LEFT]:
+            rot += 1.0
+        if keys[pygame.K_d] or keys[pygame.K_RIGHT]:
+            rot -= 1.0
+        self.turning = rot
+        self.angle = (self.angle + rot * PLAYER_ROT_SPEED * self.rot_mult * dt) % 360.0
+
+        rad = math.radians(self.angle)
+        fx = math.cos(rad)
+        fy = -math.sin(rad)
+
+        self.thrusting = bool(keys[pygame.K_w] or keys[pygame.K_UP])
+        self.reversing = bool(keys[pygame.K_s] or keys[pygame.K_DOWN])
+        self.boosting = self.thrusting and bool(keys[pygame.K_LSHIFT] or keys[pygame.K_RSHIFT])
+
+        thrust_scale = 1.45 if self.boosting else 1.0
+        if self.thrusting:
+            self.vx += fx * PLAYER_THRUST * self.thrust_mult * thrust_scale * dt
+            self.vy += fy * PLAYER_THRUST * self.thrust_mult * thrust_scale * dt
+        elif self.reversing:
+            self.vx -= fx * PLAYER_REVERSE_THRUST * self.thrust_mult * dt
+            self.vy -= fy * PLAYER_REVERSE_THRUST * self.thrust_mult * dt
+
+    def emit_effects(self, particles) -> None:
+        rad = math.radians(self.angle)
+        fx = math.cos(rad)
+        fy = -math.sin(rad)
+        stern_dist = self.base_sprite.get_width() * 0.5 + 2
+        px_perp = -math.sin(rad)
+        py_perp = -math.cos(rad)
+
+        # Main thruster exhaust
+        if self.thrusting:
+            cols = [CYAN, WHITE, BLUE] if self.boosting else [ORANGE, YELLOW, RED]
+            spd = 95.0 if self.boosting else 60.0
+            for offset in (-12, 0, 12):
+                if random.random() < (0.85 if self.boosting else 0.55):
+                    ex = self.x - fx * stern_dist + px_perp * offset
+                    ey = self.y - fy * stern_dist + py_perp * offset
+                    jitter = random.uniform(-0.22, 0.22)
+                    particles.emit(
+                        ex,
+                        ey,
+                        self.vx - math.cos(rad + jitter) * spd,
+                        self.vy + math.sin(rad + jitter) * spd,
+                        random.choice(cols),
+                        life=random.uniform(0.18, 0.34),
+                        size=2 if self.boosting else random.choice([1, 2]),
+                        additive=True,
+                    )
+
+        # RCS puffs when rotating
+        if self.turning != 0.0 and random.random() < 0.55:
+            side = self.turning
+            rx = self.x + fx * (self.base_sprite.get_width() * 0.35) + px_perp * (side * 14)
+            ry = self.y + fy * (self.base_sprite.get_width() * 0.35) + py_perp * (side * 14)
+            particles.emit(
+                rx,
+                ry,
+                self.vx + px_perp * side * 38,
+                self.vy + py_perp * side * 38,
+                (190, 225, 255),
+                life=0.18,
+                size=1,
+                additive=True,
+            )
+
+        # Zero-G velocity trail when inertial dampeners are off
+        if not self.inertial_dampeners and math.hypot(self.vx, self.vy) > 35.0 and random.random() < 0.45:
+            particles.emit(
+                self.x - fx * stern_dist,
+                self.y - fy * stern_dist,
+                -self.vx * 0.12 + random.uniform(-6, 6),
+                -self.vy * 0.12 + random.uniform(-6, 6),
+                (90, 185, 235),
+                life=0.42,
+                size=1,
+                additive=True,
+            )
+
+    def update_physics(self, dt: float) -> None:
+        speed = math.hypot(self.vx, self.vy)
+        max_spd = PLAYER_MAX_SPEED * self.speed_mult * (1.35 if self.boosting else 1.0)
+        if speed > max_spd:
+            scale = max_spd / speed
+            self.vx *= scale
+            self.vy *= scale
+
+        if self.inertial_dampeners:
+            damping = SHIP_DAMPING ** (dt * 60.0)
+            self.vx *= damping
+            self.vy *= damping
+
+        self.x += self.vx * dt
+        self.y += self.vy * dt
+
+        # Soft bounce at world edges
+        margin = 24.0
+        if self.x < margin:
+            self.x = margin
+            self.vx = abs(self.vx) * 0.4
+        elif self.x > WORLD_WIDTH - margin:
+            self.x = WORLD_WIDTH - margin
+            self.vx = -abs(self.vx) * 0.4
+
+        if self.y < margin:
+            self.y = margin
+            self.vy = abs(self.vy) * 0.4
+        elif self.y > WORLD_HEIGHT - margin:
+            self.y = WORLD_HEIGHT - margin
+            self.vy = -abs(self.vy) * 0.4
+
+    def draw(
+        self,
+        surface: pygame.Surface,
+        camera,
+        is_active: bool = False,
+        show_interior: bool = False,
+    ) -> None:
+        sx, sy = camera.world_to_screen(self.x, self.y)
+        sprite = self.interior_sprite if show_interior else self.roof_sprite
+        rotated = pygame.transform.rotate(sprite, self.angle)
+        rect = rotated.get_rect(center=(sx, sy))
+        surface.blit(rotated, rect)
+
+        # Thruster flames at the stern
+        if self.thrusting:
+            rad = math.radians(self.angle)
+            stern_dist = self.base_sprite.get_width() * 0.5 + 3
+            px_perp = -math.sin(rad)
+            py_perp = -math.cos(rad)
+            outer_col = CYAN if self.boosting else ORANGE
+            inner_col = WHITE if self.boosting else YELLOW
+            outer_r = 4 if self.boosting else 3
+            for offset in (-12, 0, 12):
+                bx = sx - math.cos(rad) * stern_dist + px_perp * offset
+                by = sy + math.sin(rad) * stern_dist + py_perp * offset
+                pygame.draw.circle(surface, outer_col, (int(bx), int(by)), outer_r)
+                pygame.draw.circle(surface, inner_col, (int(bx), int(by)), 1)
+
+        # Subtle corner bracket indicator on active ship
+        if is_active:
+            r = int(self.radius) + 6
+            for dx in (-r, r):
+                for dy in (-r, r):
+                    cx, cy = sx + dx, sy + dy
+                    sx_dir = -1 if dx > 0 else 1
+                    sy_dir = -1 if dy > 0 else 1
+                    pygame.draw.line(surface, CYAN, (cx, cy), (cx + sx_dir * 8, cy), 1)
+                    pygame.draw.line(surface, CYAN, (cx, cy), (cx, cy + sy_dir * 8), 1)

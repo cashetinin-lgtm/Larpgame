@@ -1,0 +1,551 @@
+"""Main Game class: fixed-timestep loop, integer pixel scaling, and state machine."""
+
+import math
+import random
+import pygame
+from settings import (
+    INTERNAL_WIDTH,
+    INTERNAL_HEIGHT,
+    SCALE,
+    WINDOW_TITLE,
+    FPS,
+    BG_COLOR,
+    WORLD_WIDTH,
+    WORLD_HEIGHT,
+    CYAN,
+    GREEN,
+    RED,
+    ORANGE,
+    YELLOW,
+)
+from src.states import GameState
+from src.camera import Camera
+from src.world.space import Starfield
+from src.world.spawner import spawn_sector_enemies
+from src.entities.ship import Ship
+from src.entities.enemy_ship import EnemyShip
+from src.systems.docking import DockingSystem
+from src.systems.breach_minigame import BreachMinigame
+from src.systems.particles import SpaceParticleSystem
+from src.interior.interior_state import InteriorSession
+from src.ui.hud import HUD
+from src.audio import SoundBank
+
+
+def _obb_axes(ship: Ship) -> tuple[float, float, float, float, float, float]:
+    rad = math.radians(ship.angle)
+    ux, uy = math.cos(rad), -math.sin(rad)
+    vx, vy = math.sin(rad), math.cos(rad)
+    hw = ship.base_sprite.get_width() * 0.48
+    hh = ship.base_sprite.get_height() * 0.48
+    return ux, uy, vx, vy, hw, hh
+
+
+def _resolve_ship_collision(a: Ship, b: Ship) -> bool:
+    """Exact 2D OBB (SAT) collision resolution so ship hulls never clip into each other."""
+    aux, auy, avx, avy, ahw, ahh = _obb_axes(a)
+    bux, buy, bvx, bvy, bhw, bhh = _obb_axes(b)
+    dx = b.x - a.x
+    dy = b.y - a.y
+
+    min_pen = float("inf")
+    best_nx, best_ny = 0.0, 0.0
+
+    for ax, ay in ((aux, auy), (avx, avy), (bux, buy), (bvx, bvy)):
+        dist = abs(dx * ax + dy * ay)
+        ra = ahw * abs(aux * ax + auy * ay) + ahh * abs(avx * ax + avy * ay)
+        rb = bhw * abs(bux * ax + buy * ay) + bhh * abs(bvx * ax + bvy * ay)
+        pen = (ra + rb + 2.0) - dist
+        if pen <= 0.0:
+            return False
+        if pen < min_pen:
+            min_pen = pen
+            if dx * ax + dy * ay >= 0.0:
+                best_nx, best_ny = ax, ay
+            else:
+                best_nx, best_ny = -ax, -ay
+
+    push = min_pen * 0.5
+    a.x -= best_nx * push
+    a.y -= best_ny * push
+    b.x += best_nx * push
+    b.y += best_ny * push
+
+    # Cancel inward relative velocity + gentle bounce
+    rel_vn = (b.vx - a.vx) * best_nx + (b.vy - a.vy) * best_ny
+    if rel_vn < 0.0:
+        impulse = -rel_vn * 0.68
+        a.vx -= best_nx * impulse
+        a.vy -= best_ny * impulse
+        b.vx += best_nx * impulse
+        b.vy += best_ny * impulse
+    return True
+
+
+class Game:
+    def __init__(self) -> None:
+        pygame.init()
+        self.scale = SCALE
+        self.window_size = (INTERNAL_WIDTH * self.scale, INTERNAL_HEIGHT * self.scale)
+        self.screen = pygame.display.set_mode(self.window_size)
+        pygame.display.set_caption(WINDOW_TITLE)
+
+        # Low-res internal surface for crisp pixel art
+        self.canvas = pygame.Surface((INTERNAL_WIDTH, INTERNAL_HEIGHT))
+        self.clock = pygame.time.Clock()
+        self.running = True
+        self.elapsed = 0.0
+
+        self.hud = HUD()
+        self.sfx = SoundBank()
+        self.starfield = Starfield()
+        self.space_camera = Camera()
+        self.docking = DockingSystem()
+        self.space_particles = SpaceParticleSystem()
+
+        self.state = GameState.TITLE
+        self.paused_from: GameState | None = None
+
+        self.owned_ships: list[Ship] = []
+        self.active_ship_idx = 0
+        self.enemy_ships: list[EnemyShip] = []
+
+        self.breach_minigame: BreachMinigame | None = None
+        self.interior_session: InteriorSession | None = None
+        self.space_zoom = 1.0
+        self.entering_interior = False
+        self.entering_target: Ship | None = None
+        self.toast_text: str | None = None
+        self.toast_timer = 0.0
+
+        self._reset_run()
+
+    def _reset_run(self) -> None:
+        start_x = WORLD_WIDTH / 2
+        start_y = WORLD_HEIGHT / 2
+        starter = Ship("VANGUARD-0", start_x, start_y, angle=0.0, faction="player", variant="corvette")
+        self.owned_ships = [starter]
+        self.active_ship_idx = 0
+        self.enemy_ships = spawn_sector_enemies(start_x, start_y)
+        self.docking.reset()
+        self.space_particles.clear()
+        self.interior_session = None
+        self.breach_minigame = None
+        self.space_zoom = 1.0
+        self.entering_interior = False
+        self.entering_target = None
+        self.toast_text = None
+        self.toast_timer = 0.0
+        self.space_camera.snap(start_x, start_y, WORLD_WIDTH, WORLD_HEIGHT)
+
+    @property
+    def active_ship(self) -> Ship:
+        return self.owned_ships[self.active_ship_idx]
+
+    def _show_toast(self, text: str, duration: float = 2.6) -> None:
+        self.toast_text = text
+        self.toast_timer = duration
+
+    def _cycle_owned_ship(self) -> None:
+        if len(self.owned_ships) <= 1 or self.docking.is_docked():
+            return
+        self.active_ship_idx = (self.active_ship_idx + 1) % len(self.owned_ships)
+        self._show_toast(f"PILOTING {self.active_ship.name}", 1.6)
+
+    def _begin_enter_interior(self, target_ship: Ship | None = None) -> None:
+        self.entering_interior = True
+        self.entering_target = target_ship
+
+    def _enter_interior(self, target_ship: Ship | None = None) -> None:
+        self.entering_interior = False
+        self.entering_target = None
+        self.interior_session = InteriorSession(
+            target_ship=target_ship,
+            player_ship=self.active_ship,
+            sfx=self.sfx,
+        )
+        self.state = GameState.INTERIOR
+
+    def _handle_keydown(self, key: int) -> None:
+        if self.state == GameState.TITLE:
+            if key in (pygame.K_RETURN, pygame.K_SPACE):
+                self._reset_run()
+                self.state = GameState.SPACE
+            return
+
+        if self.state in (GameState.GAME_OVER, GameState.VICTORY):
+            if key in (pygame.K_r, pygame.K_RETURN, pygame.K_SPACE):
+                self._reset_run()
+                self.state = GameState.SPACE
+            elif key == pygame.K_ESCAPE:
+                self.running = False
+            return
+
+        if key == pygame.K_ESCAPE:
+            if self.state == GameState.PAUSED and self.paused_from is not None:
+                self.state = self.paused_from
+                self.paused_from = None
+            elif self.state in (GameState.SPACE, GameState.INTERIOR):
+                self.paused_from = self.state
+                self.state = GameState.PAUSED
+            return
+
+        if self.state == GameState.PAUSED:
+            if key == pygame.K_r:
+                self._reset_run()
+                self.paused_from = None
+                self.state = GameState.SPACE
+            elif key == pygame.K_q:
+                self.running = False
+            return
+
+        if self.state == GameState.SPACE and not self.entering_interior:
+            if key == pygame.K_F1:
+                self.hud.show_help = not self.hud.show_help
+            elif key == pygame.K_f:
+                target = (
+                    self.docking.docked_target
+                    if (
+                        self.docking.is_docked()
+                        and (self.docking.docked_target.breached or self.docking.docked_target.captured)
+                    )
+                    else None
+                )
+                self._begin_enter_interior(target)
+            elif key == pygame.K_TAB:
+                self._cycle_owned_ship()
+            elif key == pygame.K_z:
+                self.active_ship.inertial_dampeners = not self.active_ship.inertial_dampeners
+                state_txt = "ON" if self.active_ship.inertial_dampeners else "OFF (DRIFT)"
+                self._show_toast(f"INERTIAL DAMPENERS: {state_txt}", 1.6)
+            elif key == pygame.K_q and self.docking.is_docked():
+                self.docking.undock()
+                self.sfx.play("undock")
+            elif key == pygame.K_e:
+                if self.docking.is_docked():
+                    target = self.docking.docked_target
+                    if target.breached or target.captured:
+                        self._begin_enter_interior(target)
+                    else:
+                        self.breach_minigame = BreachMinigame(target.name)
+                        self.state = GameState.BREACHING
+                else:
+                    if self.docking.try_dock(self.active_ship):
+                        self.sfx.play("dock")
+                        self.space_camera.trigger_shake(2.2, 0.12)
+                        mx = (self.active_ship.x + self.docking.docked_target.x) * 0.5
+                        my = (self.active_ship.y + self.docking.docked_target.y) * 0.5
+                        self.space_particles.emit_burst(
+                            mx, my, 14, [CYAN, YELLOW, ORANGE], speed_range=(25, 85), additive=True
+                        )
+            return
+
+        if self.state == GameState.BREACHING and self.breach_minigame is not None:
+            if key in (pygame.K_SPACE, pygame.K_e):
+                self._trigger_breach_cut()
+            elif key == pygame.K_q:
+                self.breach_minigame = None
+                self.state = GameState.SPACE
+            return
+
+        if self.state == GameState.INTERIOR and self.interior_session is not None:
+            if key == pygame.K_F1:
+                self.hud.show_help = not self.hud.show_help
+            elif key == pygame.K_f:
+                helm_ship = self.interior_session.helm_at_player()
+                if helm_ship is not None:
+                    if helm_ship is not self.active_ship and helm_ship in self.owned_ships:
+                        prev_ship = self.active_ship
+                        self.active_ship_idx = self.owned_ships.index(helm_ship)
+                        if self.docking.is_docked():
+                            self.docking.docked_target = prev_ship
+                        self._show_toast(f"PILOTING {self.active_ship.name}", 1.6)
+                    self.interior_session = None
+                    self.space_zoom = 2.0
+                    self.state = GameState.SPACE
+
+    def _trigger_breach_cut(self) -> None:
+        if self.breach_minigame is None:
+            return
+        target = self.docking.docked_target
+        result = self.breach_minigame.attempt_cut()
+        if result in ("hit", "complete"):
+            self.sfx.play("breach")
+            self.space_camera.trigger_shake(2.5, 0.14)
+            if target is not None:
+                self.space_particles.emit_burst(
+                    target.x, target.y, 16, [ORANGE, YELLOW, (255, 255, 255)], speed_range=(35, 115), additive=True
+                )
+            if result == "complete" and target is not None:
+                # Airlock decompression venting burst
+                self.space_particles.emit_burst(
+                    target.x, target.y, 24, [(230, 245, 255), CYAN], speed_range=(20, 75), life_range=(0.25, 0.55), size=2, additive=True
+                )
+                target.mark_breached()
+                self.breach_minigame = None
+                self.space_camera.trigger_shake(4.0, 0.22)
+                self.state = GameState.SPACE
+                self._begin_enter_interior(target)
+        elif result == "miss":
+            self.sfx.play("hit")
+            self.space_camera.trigger_shake(2.0, 0.1)
+            if target is not None:
+                self.space_particles.emit_burst(
+                    target.x, target.y, 8, [RED, ORANGE], speed_range=(25, 70), additive=True
+                )
+
+    def _update(self, dt: float) -> None:
+        self.elapsed += dt
+        if self.toast_timer > 0:
+            self.toast_timer = max(0.0, self.toast_timer - dt)
+            if self.toast_timer == 0:
+                self.toast_text = None
+
+        keys = pygame.key.get_pressed()
+
+        if self.state == GameState.SPACE:
+            all_ships: list[Ship] = []
+            seen_ids: set[int] = set()
+            for s in [*self.owned_ships, *self.enemy_ships]:
+                if id(s) not in seen_ids:
+                    seen_ids.add(id(s))
+                    all_ships.append(s)
+
+            if not self.docking.is_docked():
+                self.active_ship.handle_player_input(keys, dt)
+                self.active_ship.emit_effects(self.space_particles)
+            else:
+                self.active_ship.thrusting = False
+                self.active_ship.reversing = False
+                self.active_ship.boosting = False
+                self.active_ship.turning = 0.0
+
+            for s in self.owned_ships:
+                if s is not self.active_ship:
+                    s.thrusting = False
+                s.update_physics(dt)
+
+            for e in self.enemy_ships:
+                if e not in self.owned_ships:
+                    e.update_ai(dt, all_ships)
+
+            # Exact OBB hull collision so ships never clip into each other
+            docked_pair = (
+                {id(self.active_ship), id(self.docking.docked_target)}
+                if self.docking.is_docked()
+                else set()
+            )
+            for _ in range(2):
+                for i in range(len(all_ships)):
+                    for j in range(i + 1, len(all_ships)):
+                        a, b = all_ships[i], all_ships[j]
+                        if id(a) in docked_pair and id(b) in docked_pair:
+                            continue
+                        _resolve_ship_collision(a, b)
+
+            self.starfield.update(dt)
+            self.space_particles.update(dt)
+            self.docking.update(self.active_ship, all_ships)
+            if self.entering_interior:
+                self.space_zoom += (2.08 - self.space_zoom) * min(1.0, 8.5 * dt)
+                # Smoothly rotate active ship toward horizontal deck alignment (0 deg)
+                ang_err = (0.0 - self.active_ship.angle + 180.0) % 360.0 - 180.0
+                self.active_ship.angle = (self.active_ship.angle + ang_err * min(1.0, 10.0 * dt)) % 360.0
+                cam_tx = (
+                    (self.active_ship.x + self.entering_target.x) * 0.5
+                    if self.entering_target is not None
+                    else self.active_ship.x
+                )
+                cam_ty = (
+                    (self.active_ship.y + self.entering_target.y) * 0.5
+                    if self.entering_target is not None
+                    else self.active_ship.y
+                )
+                self.space_camera.follow(cam_tx, cam_ty, dt, WORLD_WIDTH, WORLD_HEIGHT)
+                if self.space_zoom >= 1.94:
+                    self._enter_interior(self.entering_target)
+            else:
+                if self.docking.is_docked():
+                    target = self.docking.docked_target
+                    cam_tx = (self.active_ship.x + target.x) * 0.5
+                    cam_ty = (self.active_ship.y + target.y) * 0.5
+                    target_zoom = 1.45
+                else:
+                    cam_tx, cam_ty = self.active_ship.x, self.active_ship.y
+                    target_zoom = 1.0
+                self.space_zoom += (target_zoom - self.space_zoom) * min(1.0, 6.0 * dt)
+                self.space_camera.follow(cam_tx, cam_ty, dt, WORLD_WIDTH, WORLD_HEIGHT)
+
+        elif self.state == GameState.BREACHING:
+            if self.breach_minigame is not None:
+                self.breach_minigame.update(dt)
+            self.space_particles.update(dt)
+            self.space_zoom += (1.55 - self.space_zoom) * min(1.0, 6.0 * dt)
+            target = self.docking.docked_target
+            cam_tx = (self.active_ship.x + target.x) * 0.5 if target else self.active_ship.x
+            cam_ty = (self.active_ship.y + target.y) * 0.5 if target else self.active_ship.y
+            self.space_camera.follow(cam_tx, cam_ty, dt, WORLD_WIDTH, WORLD_HEIGHT)
+
+        elif self.state == GameState.INTERIOR and self.interior_session is not None:
+            mouse_buttons = pygame.mouse.get_pressed()
+            aim_world = None
+            if pygame.mouse.get_focused():
+                mx, my = pygame.mouse.get_pos()
+                ix = mx / self.scale
+                iy = my / self.scale
+                aim_world = self.interior_session.camera.screen_to_world(ix, iy)
+
+            fire_pressed = bool(mouse_buttons[0] or keys[pygame.K_SPACE] or keys[pygame.K_j])
+            outcome = self.interior_session.update(dt, keys, aim_world, fire_pressed)
+            if outcome == "dead":
+                self.interior_session = None
+                self.state = GameState.GAME_OVER
+            elif outcome == "cleared":
+                captured_ship = self.interior_session.target_ship
+                captured_ship.mark_captured()
+                self.sfx.play("capture")
+                self.docking.undock()
+                if captured_ship not in self.owned_ships:
+                    self.owned_ships.append(captured_ship)
+                self.active_ship_idx = self.owned_ships.index(captured_ship)
+                self.interior_session = None
+                self.space_camera.snap(captured_ship.x, captured_ship.y, WORLD_WIDTH, WORLD_HEIGHT)
+
+                remaining = sum(1 for e in self.enemy_ships if not e.captured)
+                if remaining == 0:
+                    self.state = GameState.VICTORY
+                else:
+                    self._show_toast(f"CAPTURED {captured_ship.name}! [TAB] TO SWITCH", 3.2)
+                    self.state = GameState.SPACE
+
+    def _draw(self) -> None:
+        self.canvas.fill(BG_COLOR)
+
+        if self.state == GameState.TITLE:
+            self.starfield.draw(self.canvas, self.elapsed * 18.0, self.elapsed * 8.0)
+            self.hud.draw_center_screen(
+                self.canvas,
+                "PIXEL BREACH",
+                "DOCK. BREACH. CAPTURE.",
+                [
+                    "SPACE: [W/A/S/D] FLY   [Z] INERTIA   [E] DOCK / BREACH   [TAB] SWITCH SHIP",
+                    "INTERIOR: [WASD] MOVE   [SPACE / CLICK] SHOOT   [E] RETURN AT AIRLOCK",
+                    "",
+                    "PRESS ENTER OR SPACE TO LAUNCH",
+                ],
+                title_color=CYAN,
+            )
+
+        elif self.state in (GameState.SPACE, GameState.BREACHING) or (
+            self.state == GameState.PAUSED and self.paused_from == GameState.SPACE
+        ):
+            self.starfield.draw(self.canvas, self.space_camera.x, self.space_camera.y)
+            for asteroid in self.starfield.asteroids:
+                asteroid.draw(self.canvas, self.space_camera)
+
+            for e in self.enemy_ships:
+                if e not in self.owned_ships:
+                    d = math.hypot(e.x - self.active_ship.x, e.y - self.active_ship.y)
+                    close = d <= (self.active_ship.radius + e.radius + 140.0)
+                    show_e_int = e.breached and close and (self.space_zoom >= 1.25 or self.docking.docked_target is e)
+                    e.draw(self.canvas, self.space_camera, is_active=False, show_interior=show_e_int)
+
+            for s in self.owned_ships:
+                is_act = s is self.active_ship
+                d = math.hypot(s.x - self.active_ship.x, s.y - self.active_ship.y)
+                close = is_act or (d <= self.active_ship.radius + s.radius + 140.0)
+                show_s_int = close and (self.entering_interior or self.space_zoom >= 1.32)
+                s.draw(self.canvas, self.space_camera, is_active=is_act, show_interior=show_s_int)
+
+            self.docking.draw(self.canvas, self.active_ship, self.space_camera, self.elapsed)
+            self.space_particles.draw(self.canvas, self.space_camera)
+
+            if self.space_zoom > 1.01:
+                zw = max(160, int(INTERNAL_WIDTH / self.space_zoom))
+                zh = max(90, int(INTERNAL_HEIGHT / self.space_zoom))
+                zx = (INTERNAL_WIDTH - zw) // 2
+                zy = (INTERNAL_HEIGHT - zh) // 2
+                cropped = self.canvas.subsurface(pygame.Rect(zx, zy, zw, zh)).copy()
+                pygame.transform.scale(cropped, (INTERNAL_WIDTH, INTERNAL_HEIGHT), self.canvas)
+
+            if self.state == GameState.BREACHING and self.breach_minigame is not None:
+                self.breach_minigame.draw(self.canvas, self.hud.font_sm, self.hud.font_md)
+            else:
+                self.hud.draw_space_hud(
+                    self.canvas,
+                    self.active_ship,
+                    self.owned_ships,
+                    self.enemy_ships,
+                    self.docking,
+                    self.toast_text,
+                    elapsed=self.elapsed,
+                )
+
+        elif self.state == GameState.INTERIOR or (
+            self.state == GameState.PAUSED and self.paused_from == GameState.INTERIOR
+        ):
+            if self.interior_session is not None:
+                self.starfield.draw(self.canvas, self.interior_session.camera.x, self.interior_session.camera.y)
+                self.interior_session.draw(self.canvas)
+                self.hud.draw_space_hud(
+                    self.canvas,
+                    self.active_ship,
+                    self.owned_ships,
+                    self.enemy_ships,
+                    self.docking,
+                    self.toast_text,
+                    elapsed=self.elapsed,
+                    interior_session=self.interior_session,
+                )
+
+        if self.state == GameState.PAUSED:
+            self.hud.draw_center_screen(
+                self.canvas,
+                "PAUSED",
+                "MISSION ON HOLD",
+                ["[ESC] RESUME", "[R] RESTART SECTOR", "[Q] QUIT"],
+                title_color=ORANGE,
+            )
+        elif self.state == GameState.GAME_OVER:
+            self.starfield.draw(self.canvas, self.space_camera.x, self.space_camera.y)
+            for asteroid in self.starfield.asteroids:
+                asteroid.draw(self.canvas, self.space_camera)
+            self.hud.draw_center_screen(
+                self.canvas,
+                "BOARDING FAILED",
+                "YOUR BOARDER WAS ELIMINATED",
+                [f"SHIPS CAPTURED: {len(self.owned_ships) - 1}", "", "PRESS [R] OR [ENTER] TO RETRY"],
+                title_color=RED,
+            )
+        elif self.state == GameState.VICTORY:
+            self.starfield.draw(self.canvas, self.space_camera.x, self.space_camera.y)
+            for asteroid in self.starfield.asteroids:
+                asteroid.draw(self.canvas, self.space_camera)
+            self.hud.draw_center_screen(
+                self.canvas,
+                "SECTOR CAPTURED!",
+                "ALL HOSTILE SHIPS COMMANDEERED",
+                [f"FINAL FLEET SIZE: {len(self.owned_ships)} SHIPS", "", "PRESS [R] OR [ENTER] TO PLAY AGAIN"],
+                title_color=GREEN,
+            )
+
+        # Crisp nearest-neighbor integer upscale
+        pygame.transform.scale(self.canvas, self.window_size, self.screen)
+        pygame.display.flip()
+
+    def run(self) -> None:
+        while self.running:
+            dt = min(self.clock.tick(FPS) / 1000.0, 0.05)
+            for event in pygame.event.get():
+                if event.type == pygame.QUIT:
+                    self.running = False
+                elif event.type == pygame.KEYDOWN:
+                    self._handle_keydown(event.key)
+                elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                    if self.state == GameState.BREACHING:
+                        self._trigger_breach_cut()
+            if self.state != GameState.PAUSED:
+                self._update(dt)
+            self._draw()
+
+        pygame.quit()
