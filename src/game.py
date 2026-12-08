@@ -123,10 +123,16 @@ class Game:
         self.emp_cooldown = 0.0
         self.emp_wave_timer = 0.0
         self.emp_wave_origin = (0.0, 0.0)
+        self.flare_cooldown = 48.0
+        self.flare_warn_timer = 0.0
+        self.flare_active_timer = 0.0
+        self.mining_beam_target: tuple[float, float] | None = None
+        self.last_fps = 60.0
         self.toast_text: str | None = None
         self.toast_timer = 0.0
 
         self._reset_run()
+        self.sfx.start_drone()
 
     def _apply_ship_upgrades(self, ship: Ship) -> None:
         t_lvl = self.upgrades.get("thrust", 0)
@@ -153,6 +159,10 @@ class Game:
         self.entering_target = None
         self.emp_cooldown = 0.0
         self.emp_wave_timer = 0.0
+        self.flare_cooldown = 48.0
+        self.flare_warn_timer = 0.0
+        self.flare_active_timer = 0.0
+        self.mining_beam_target = None
         self.toast_text = None
         self.toast_timer = 0.0
         self.space_camera.snap(start_x, start_y, WORLD_WIDTH, WORLD_HEIGHT)
@@ -270,6 +280,13 @@ class Game:
         if self.state == GameState.SPACE and not self.entering_interior:
             if key == pygame.K_F1:
                 self.hud.show_help = not self.hud.show_help
+            elif key == pygame.K_F3:
+                self.hud.show_debug = not self.hud.show_debug
+            elif key == pygame.K_v:
+                zooms = (1.0, 2.0, 0.5)
+                nz = zooms[(zooms.index(self.hud.radar_zoom) + 1) % len(zooms)] if self.hud.radar_zoom in zooms else 1.0
+                self.hud.radar_zoom = nz
+                self._show_toast(f"RADAR ZOOM: {nz:g}x", 1.3)
             elif key == pygame.K_f:
                 target = (
                     self.docking.docked_target
@@ -316,7 +333,7 @@ class Game:
                     if target.breached or target.captured:
                         self._begin_enter_interior(target)
                     else:
-                        self.breach_minigame = BreachMinigame(target.name)
+                        self.breach_minigame = BreachMinigame(target.name, variant=target.variant)
                         self.state = GameState.BREACHING
                 else:
                     if self.docking.try_dock(self.active_ship):
@@ -340,6 +357,13 @@ class Game:
         if self.state == GameState.INTERIOR and self.interior_session is not None:
             if key == pygame.K_F1:
                 self.hud.show_help = not self.hud.show_help
+            elif key == pygame.K_F3:
+                self.hud.show_debug = not self.hud.show_debug
+            elif key == pygame.K_v:
+                zooms = (1.0, 2.0, 0.5)
+                nz = zooms[(zooms.index(self.hud.radar_zoom) + 1) % len(zooms)] if self.hud.radar_zoom in zooms else 1.0
+                self.hud.radar_zoom = nz
+                self._show_toast(f"RADAR ZOOM: {nz:g}x", 1.3)
             elif key == pygame.K_m:
                 muted = self.sfx.toggle_mute()
                 self._show_toast("AUDIO: MUTED" if muted else "AUDIO: ON", 1.4)
@@ -348,6 +372,7 @@ class Game:
                 self._show_toast(f"SECTOR {self.sector} SAVED [F5]", 1.6)
             elif key == pygame.K_F9:
                 if load_run(self):
+                    self.state = GameState.SPACE
                     self.space_camera.snap(self.active_ship.x, self.active_ship.y, WORLD_WIDTH, WORLD_HEIGHT)
                     self._show_toast(f"LOADED SECTOR {self.sector} [F9]", 1.8)
                 else:
@@ -420,11 +445,16 @@ class Game:
                 self.space_particles.emit_burst(
                     target.x, target.y, 24, [(230, 245, 255), CYAN], speed_range=(20, 75), life_range=(0.25, 0.55), size=2, additive=True
                 )
+                perfect = self.breach_minigame.perfect_bonus
                 target.mark_breached()
                 self.breach_minigame = None
                 self.space_camera.trigger_shake(4.0, 0.22)
                 self.state = GameState.SPACE
                 self._begin_enter_interior(target)
+                if perfect and hasattr(target, "interior_soldiers"):
+                    for s in target.interior_soldiers:
+                        s.shoot_cd = max(s.shoot_cd, 1.8)
+                    self._show_toast("SILENT BREACH! CREW CAUGHT OFF-GUARD", 2.0)
         elif result == "miss":
             self.sfx.play("hit")
             self.space_camera.trigger_shake(2.0, 0.1)
@@ -495,6 +525,79 @@ class Game:
 
             self.starfield.update(dt)
             self.space_particles.update(dt)
+            self.mining_beam_target = None
+
+            # Asteroid mining laser (Left Mouse Button) + soft hull collisions
+            if not self.entering_interior and not self.docking.is_docked():
+                for ast in self.starfield.asteroids:
+                    dx_a = self.active_ship.x - ast.x
+                    dy_a = self.active_ship.y - ast.y
+                    d_a = math.hypot(dx_a, dy_a)
+                    min_d = self.active_ship.radius + ast.radius
+                    if 0.01 < d_a < min_d:
+                        nx, ny = dx_a / d_a, dy_a / d_a
+                        self.active_ship.x += nx * (min_d - d_a)
+                        self.active_ship.y += ny * (min_d - d_a)
+                        spd_a = math.hypot(self.active_ship.vx, self.active_ship.vy)
+                        self.active_ship.vx = self.active_ship.vx * 0.55 + nx * 28.0
+                        self.active_ship.vy = self.active_ship.vy * 0.55 + ny * 28.0
+                        if spd_a > 95.0:
+                            self.space_camera.trigger_shake(1.8, 0.10)
+                            self.space_particles.emit_burst(ast.x, ast.y, 6, [YELLOW, ORANGE], speed_range=(20, 60))
+
+                if pygame.mouse.get_pressed()[0] and pygame.mouse.get_focused():
+                    mx, my = pygame.mouse.get_pos()
+                    wx, wy = self.space_camera.screen_to_world(mx / self.scale, my / self.scale)
+                    target_ast = None
+                    best_d = 42.0
+                    for ast in self.starfield.asteroids:
+                        d_cur = math.hypot(ast.x - wx, ast.y - wy)
+                        d_shp = math.hypot(ast.x - self.active_ship.x, ast.y - self.active_ship.y)
+                        if d_cur <= ast.radius + best_d and d_shp <= 125.0:
+                            best_d = d_cur
+                            target_ast = ast
+                    if target_ast is not None:
+                        self.mining_beam_target = (target_ast.x, target_ast.y)
+                        if random.random() < 0.35:
+                            self.space_particles.emit(
+                                target_ast.x,
+                                target_ast.y,
+                                random.uniform(-45, 45),
+                                random.uniform(-45, 45),
+                                random.choice([CYAN, YELLOW, (255, 210, 110)]),
+                                life=0.22,
+                                size=1,
+                                additive=True,
+                            )
+                        if target_ast.take_damage(42.0 * dt):
+                            self.salvage += target_ast.ore_yield
+                            self.sfx.play("capture")
+                            self.space_particles.emit_burst(
+                                target_ast.x,
+                                target_ast.y,
+                                14,
+                                [YELLOW, ORANGE, CYAN],
+                                speed_range=(30, 85),
+                                additive=True,
+                            )
+                            self._show_toast(f"ASTEROID MINED +{target_ast.ore_yield} SLV", 1.8)
+                            self.starfield.respawn_asteroid(target_ast, self.active_ship.x, self.active_ship.y)
+
+                # Solar flare periodic event (subtle zero-G ion interference)
+                if self.flare_active_timer > 0.0:
+                    self.flare_active_timer = max(0.0, self.flare_active_timer - dt)
+                    self.active_ship.vx += math.sin(self.elapsed * 2.3) * 14.0 * dt
+                    self.active_ship.vy += math.cos(self.elapsed * 1.9) * 14.0 * dt
+                elif self.flare_warn_timer > 0.0:
+                    self.flare_warn_timer = max(0.0, self.flare_warn_timer - dt)
+                    if self.flare_warn_timer == 0.0:
+                        self.flare_active_timer = 5.0
+                        self.flare_cooldown = 58.0
+                else:
+                    self.flare_cooldown -= dt
+                    if self.flare_cooldown <= 0.0:
+                        self.flare_warn_timer = 3.0
+
             self.docking.update(self.active_ship, all_ships)
             if self.entering_interior:
                 self.space_zoom += (2.08 - self.space_zoom) * min(1.0, 8.5 * dt)
@@ -611,6 +714,11 @@ class Game:
                 s.draw(self.canvas, self.space_camera, is_active=is_act, show_interior=show_s_int)
 
             self.docking.draw(self.canvas, self.active_ship, self.space_camera, self.elapsed)
+            if self.mining_beam_target is not None:
+                sx1, sy1 = self.space_camera.world_to_screen(self.active_ship.x, self.active_ship.y)
+                sx2, sy2 = self.space_camera.world_to_screen(*self.mining_beam_target)
+                pygame.draw.line(self.canvas, CYAN, (sx1, sy1), (sx2, sy2), 2)
+                pygame.draw.line(self.canvas, YELLOW, (sx1, sy1), (sx2, sy2), 1)
             self.space_particles.draw(self.canvas, self.space_camera)
 
             if self.emp_wave_timer > 0.0:
@@ -642,6 +750,10 @@ class Game:
                     muted=self.sfx.muted,
                     sector=self.sector,
                     salvage=self.salvage,
+                    fps=self.last_fps,
+                    zoom=self.space_zoom,
+                    solar_flare_warn=self.flare_warn_timer,
+                    solar_flare_active=self.flare_active_timer,
                 )
 
         elif self.state == GameState.INTERIOR or (
@@ -663,6 +775,8 @@ class Game:
                     muted=self.sfx.muted,
                     sector=self.sector,
                     salvage=self.salvage,
+                    fps=self.last_fps,
+                    zoom=self.space_zoom,
                 )
 
         if self.state == GameState.PAUSED:
@@ -711,6 +825,7 @@ class Game:
     def run(self) -> None:
         while self.running:
             dt = min(self.clock.tick(FPS) / 1000.0, 0.05)
+            self.last_fps = self.clock.get_fps() or 60.0
             for event in pygame.event.get():
                 if event.type == pygame.QUIT:
                     self.running = False

@@ -40,6 +40,8 @@ class SoundBank:
         self.enabled = False
         self.muted = False
         self.sounds: dict[str, pygame.mixer.Sound] = {}
+        self.drone_sound: pygame.mixer.Sound | None = None
+        self.drone_channel: pygame.mixer.Channel | None = None
         if not enabled:
             return
         try:
@@ -54,12 +56,23 @@ class SoundBank:
                 "hit": _make_tone(200, 90, 0.09, 0.22, "saw"),
                 "capture": _make_tone(440, 880, 0.28, 0.25, "square"),
             }
+            self.drone_sound = _make_tone(55, 58, 1.2, 0.04, "sine")
             self.enabled = True
         except pygame.error:
             self.enabled = False
 
+    def start_drone(self) -> None:
+        if not self.enabled or self.muted or self.drone_sound is None:
+            return
+        if self.drone_channel is None or not self.drone_channel.get_busy():
+            self.drone_channel = self.drone_sound.play(loops=-1)
+
     def toggle_mute(self) -> bool:
         self.muted = not self.muted
+        if self.muted and self.drone_channel is not None:
+            self.drone_channel.stop()
+        elif not self.muted:
+            self.start_drone()
         return self.muted
 
     def play(self, name: str) -> None:

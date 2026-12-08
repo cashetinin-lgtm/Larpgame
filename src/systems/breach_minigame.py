@@ -6,19 +6,36 @@ from settings import BREACH_CUTS_REQUIRED, INTERNAL_WIDTH, INTERNAL_HEIGHT, WHIT
 
 
 class BreachMinigame:
-    def __init__(self, target_name: str, cuts_needed: int = BREACH_CUTS_REQUIRED) -> None:
+    def __init__(
+        self,
+        target_name: str,
+        cuts_needed: int | None = None,
+        variant: str = "corvette",
+    ) -> None:
         self.target_name = target_name
-        self.cuts_needed = cuts_needed
+        self.variant = variant
+        presets = {
+            "scout": (2, 1.05, 0.28),
+            "corvette": (BREACH_CUTS_REQUIRED, 1.25, 0.22),
+            "frigate": (4, 1.48, 0.17),
+        }
+        p_cuts, p_speed, p_zone = presets.get(variant, (BREACH_CUTS_REQUIRED, 1.25, 0.22))
+        self.cuts_needed = cuts_needed if cuts_needed is not None else p_cuts
         self.cuts_done = 0
+        self.misses = 0
         self.cursor = 0.1
         self.direction = 1.0
-        self.speed = 1.25
-        self.zone_width = 0.24
+        self.speed = p_speed
+        self.zone_width = p_zone
         self.zone_start = 0.38
         self.miss_timer = 0.0
         self.hit_timer = 0.0
         self._rng = random.Random()
         self._roll_zone()
+
+    @property
+    def perfect_bonus(self) -> bool:
+        return self.misses == 0
 
     def _roll_zone(self) -> None:
         self.zone_start = self._rng.uniform(0.12, 0.88 - self.zone_width)
@@ -57,6 +74,7 @@ class BreachMinigame:
                 return "complete"
             self._roll_zone()
             return "hit"
+        self.misses += 1
         self.miss_timer = 0.28
         return "miss"
 
@@ -70,8 +88,12 @@ class BreachMinigame:
         border_col = RED if self.miss_timer > 0 else (GREEN if self.hit_timer > 0 else CYAN)
         pygame.draw.rect(surface, border_col, (px, py, pw, ph), 1)
 
-        title = font_md.render(f"BREACHING {self.target_name}", False, ORANGE)
-        surface.blit(title, title.get_rect(center=(INTERNAL_WIDTH // 2, py + 12)))
+        title = font_md.render(f"BREACHING {self.target_name} ({self.variant.upper()})", False, ORANGE)
+        surface.blit(title, title.get_rect(center=(INTERNAL_WIDTH // 2, py + 11)))
+        stealth_txt = "SILENT CUT" if self.perfect_bonus else f"NOISY ({self.misses} MISS)"
+        stealth_col = GREEN if self.perfect_bonus else YELLOW
+        st_img = font_sm.render(stealth_txt, False, stealth_col)
+        surface.blit(st_img, (px + pw - st_img.get_width() - 6, py + 21))
 
         # Weld pips (1/3, 2/3, 3/3)
         pip_total_w = self.cuts_needed * 18 - 4

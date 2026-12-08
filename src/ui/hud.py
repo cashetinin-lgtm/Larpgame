@@ -29,6 +29,8 @@ class HUD:
         self.font_md = pygame.font.Font(None, 20)
         self.font_lg = pygame.font.Font(None, 32)
         self.show_help = False
+        self.show_debug = False
+        self.radar_zoom = 1.0
 
     def _draw_text(
         self,
@@ -89,6 +91,10 @@ class HUD:
         muted: bool = False,
         sector: int = 1,
         salvage: int = 0,
+        fps: float = 60.0,
+        zoom: float = 1.0,
+        solar_flare_warn: float = 0.0,
+        solar_flare_active: float = 0.0,
     ) -> None:
         hostiles = sum(1 for e in enemy_ships if not e.captured)
         speed = int(round(math.hypot(active_ship.vx, active_ship.vy)))
@@ -256,7 +262,14 @@ class HUD:
             ty2 = rcy + int(math.sin(ang) * rr)
             pygame.draw.line(surface, BORDER_CYAN, (tx1, ty1), (tx2, ty2), 1)
 
-        radar_range = 1350.0
+        radar_range = 1350.0 / max(0.25, self.radar_zoom)
+        self._draw_text(
+            surface,
+            f"V:{self.radar_zoom:g}x",
+            (px_box + pw - 22, py_box + ph - 9),
+            BORDER_DIM,
+            font=self.font_xs,
+        )
         for e in enemy_ships:
             if e.captured:
                 continue
@@ -354,6 +367,52 @@ class HUD:
             self._panel(surface, pygame.Rect(tx, 28, tw, 16), border=GREEN)
             self._draw_text(surface, toast_text, (INTERNAL_WIDTH // 2, 36), GREEN, center=True, font=self.font_xs)
 
+        if solar_flare_active > 0.0:
+            self._panel(surface, pygame.Rect(INTERNAL_WIDTH // 2 - 96, 46, 192, 14), border=ORANGE)
+            self._draw_text(
+                surface,
+                f"SOLAR FLARE INTERFERENCE ({solar_flare_active:.1f}s)",
+                (INTERNAL_WIDTH // 2, 53),
+                ORANGE,
+                center=True,
+                font=self.font_xs,
+            )
+        elif solar_flare_warn > 0.0:
+            self._panel(surface, pygame.Rect(INTERNAL_WIDTH // 2 - 84, 46, 168, 14), border=YELLOW)
+            self._draw_text(
+                surface,
+                f"SOLAR FLARE IN {solar_flare_warn:.1f}s",
+                (INTERNAL_WIDTH // 2, 53),
+                YELLOW,
+                center=True,
+                font=self.font_xs,
+            )
+
+        if self.show_debug:
+            dbg_y = 24
+            self._panel(surface, pygame.Rect(6, dbg_y, 176, 36), border=BORDER_DIM)
+            self._draw_text(
+                surface,
+                f"FPS:{fps:3.0f} ZOOM:{zoom:.2f} SEC:{sector}",
+                (10, dbg_y + 4),
+                CYAN,
+                font=self.font_xs,
+            )
+            self._draw_text(
+                surface,
+                f"POS:({int(active_ship.x)},{int(active_ship.y)})",
+                (10, dbg_y + 14),
+                WHITE,
+                font=self.font_xs,
+            )
+            self._draw_text(
+                surface,
+                f"VEL:({active_ship.vx:.0f},{active_ship.vy:.0f}) FLT:{len(owned_ships)}",
+                (10, dbg_y + 24),
+                GRAY,
+                font=self.font_xs,
+            )
+
         if self.show_help:
             self.draw_center_screen(
                 surface,
@@ -362,8 +421,8 @@ class HUD:
                 [
                     "[W/A/S/D] THRUST/WALK   [SHIFT] BOOST   [Z] DAMPENERS",
                     "[E] DOCK/BREACH/BOARD   [Q] UNDOCK   [F] HELM   [TAB] SHIP",
-                    "[G] FLEET MODE   [M] MUTE   [1/2/3/R] WEAPONS/RELOAD",
-                    "[F5] QUICK SAVE   [F9] QUICK LOAD   [ESC] PAUSE",
+                    "[G] FLEET   [V] RADAR ZOOM   [M] MUTE   [LMB] MINE ASTEROID",
+                    "[1/2/3/R] WEAPONS/RELOAD   [F3] DEBUG   [F5/F9] SAVE/LOAD",
                 ],
                 title_color=CYAN,
             )

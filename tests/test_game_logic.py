@@ -20,6 +20,7 @@ from src.entities.player_boarder import PlayerBoarder
 from src.entities.enemy_soldier import EnemySoldier
 from src.systems.combat import CombatSystem
 from src.audio import SoundBank
+from src.world.space import Starfield
 from src.world.spawner import spawn_sector_enemies
 from src.systems.save_load import save_run, load_run
 from src.game import _resolve_ship_collision
@@ -298,6 +299,24 @@ class TestPixelBreach(unittest.TestCase):
             self.assertEqual(g2.owned_ships[0].name, "VANGUARD-0")
             self.assertGreater(g2.owned_ships[0].thrust_mult, g2.owned_ships[0].base_thrust_mult)
             self.assertEqual(g2.enemy_ships[0].ai_state, "DISABLED")
+
+    def test_class_breach_minigame_and_asteroid_mining(self) -> None:
+        scout_b = BreachMinigame("SCOUT-1", variant="scout")
+        frigate_b = BreachMinigame("FRIG-1", variant="frigate")
+        self.assertLess(scout_b.cuts_needed, frigate_b.cuts_needed)
+        self.assertGreater(scout_b.zone_width, frigate_b.zone_width)
+        self.assertTrue(scout_b.perfect_bonus)
+        scout_b.cursor = 0.0
+        scout_b.zone_start = 0.5
+        self.assertEqual(scout_b.attempt_cut(), "miss")
+        self.assertFalse(scout_b.perfect_bonus)
+
+        sf = Starfield(seed=11)
+        ast = sf.asteroids[0]
+        self.assertFalse(ast.take_damage(1.0))
+        self.assertTrue(ast.take_damage(ast.max_hp))
+        sf.respawn_asteroid(ast, 1000.0, 1000.0)
+        self.assertEqual(ast.hp, ast.max_hp)
 
 
 if __name__ == "__main__":

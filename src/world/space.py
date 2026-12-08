@@ -57,6 +57,11 @@ class Asteroid:
         self.y = y
         self.radius = radius
         rng = random.Random(seed)
+        self._rng = rng
+        self.max_hp = float(radius * 3)
+        self.hp = self.max_hp
+        self.ore_yield = max(8, radius)
+        self.mine_flash = 0.0
         self.vx = rng.uniform(-8.0, 8.0)
         self.vy = rng.uniform(-8.0, 8.0)
         self.angle = rng.uniform(0, 360)
@@ -80,7 +85,14 @@ class Asteroid:
             pygame.draw.rect(surf, col, (ox, oy, 2, 2))
         self.base_sprite = surf
 
+    def take_damage(self, amount: float) -> bool:
+        self.hp = max(0.0, self.hp - amount)
+        self.mine_flash = 0.12
+        return self.hp <= 0.0
+
     def update(self, dt: float) -> None:
+        if self.mine_flash > 0.0:
+            self.mine_flash = max(0.0, self.mine_flash - dt)
         self.x = (self.x + self.vx * dt) % WORLD_WIDTH
         self.y = (self.y + self.vy * dt) % WORLD_HEIGHT
         self.angle = (self.angle + self.rot_speed * dt) % 360.0
@@ -90,6 +102,8 @@ class Asteroid:
         if -40 <= sx <= INTERNAL_WIDTH + 40 and -40 <= sy <= INTERNAL_HEIGHT + 40:
             rot = pygame.transform.rotate(self.base_sprite, self.angle)
             surface.blit(rot, rot.get_rect(center=(sx, sy)))
+            if self.mine_flash > 0.0:
+                pygame.draw.circle(surface, (120, 235, 255), (sx, sy), self.radius + 1, 1)
 
 
 class Starfield:
@@ -157,6 +171,17 @@ class Starfield:
         self.time += dt
         for a in self.asteroids:
             a.update(dt)
+
+    def respawn_asteroid(self, ast: Asteroid, avoid_x: float, avoid_y: float) -> None:
+        rng = ast._rng
+        for _ in range(25):
+            nx = rng.uniform(80, WORLD_WIDTH - 80)
+            ny = rng.uniform(80, WORLD_HEIGHT - 80)
+            if math.hypot(nx - avoid_x, ny - avoid_y) > 240.0:
+                ast.x, ast.y = nx, ny
+                break
+        ast.hp = ast.max_hp
+        ast.mine_flash = 0.0
 
     def draw(self, surface: pygame.Surface, cam_x: float, cam_y: float) -> None:
         for wx, wy, parallax, blob, phase in self.nebulas:
