@@ -109,6 +109,7 @@ class Game:
         self.owned_ships: list[Ship] = []
         self.active_ship_idx = 0
         self.enemy_ships: list[EnemyShip] = []
+        self.fleet_mode = "GUARD"
 
         self.breach_minigame: BreachMinigame | None = None
         self.interior_session: InteriorSession | None = None
@@ -129,6 +130,7 @@ class Game:
         starter = Ship("VANGUARD-0", start_x, start_y, angle=0.0, faction="player", variant="corvette")
         self.owned_ships = [starter]
         self.active_ship_idx = 0
+        self.fleet_mode = "GUARD"
         self.enemy_ships = spawn_sector_enemies(start_x, start_y)
         self.docking.reset()
         self.space_particles.clear()
@@ -219,6 +221,16 @@ class Game:
                 self._begin_enter_interior(target)
             elif key == pygame.K_TAB:
                 self._cycle_owned_ship()
+            elif key == pygame.K_g:
+                modes = ("GUARD", "FOLLOW", "ATTACK")
+                nxt = modes[(modes.index(self.fleet_mode) + 1) % len(modes)]
+                self.fleet_mode = nxt
+                for s in self.owned_ships:
+                    s.fleet_mode = nxt
+                self._show_toast(f"FLEET MODE: {nxt}", 1.6)
+            elif key == pygame.K_m:
+                muted = self.sfx.toggle_mute()
+                self._show_toast("AUDIO: MUTED" if muted else "AUDIO: ON", 1.4)
             elif key == pygame.K_z:
                 self.active_ship.inertial_dampeners = not self.active_ship.inertial_dampeners
                 state_txt = "ON" if self.active_ship.inertial_dampeners else "OFF (DRIFT)"
@@ -258,6 +270,9 @@ class Game:
         if self.state == GameState.INTERIOR and self.interior_session is not None:
             if key == pygame.K_F1:
                 self.hud.show_help = not self.hud.show_help
+            elif key == pygame.K_m:
+                muted = self.sfx.toggle_mute()
+                self._show_toast("AUDIO: MUTED" if muted else "AUDIO: ON", 1.4)
             elif key == pygame.K_1:
                 self.interior_session.boarder.set_weapon("pistol")
             elif key == pygame.K_2:
@@ -367,10 +382,17 @@ class Game:
                 self.active_ship.boosting = False
                 self.active_ship.turning = 0.0
 
-            for s in self.owned_ships:
+            for idx, s in enumerate(self.owned_ships):
                 if s is not self.active_ship:
-                    s.thrusting = False
-                s.update_physics(dt)
+                    is_docked_target = self.docking.is_docked() and self.docking.docked_target is s
+                    if not is_docked_target:
+                        s.fleet_mode = self.fleet_mode
+                        s.update_fleet_ai(dt, self.active_ship, self.enemy_ships, slot_idx=idx)
+                    else:
+                        s.thrusting = False
+                        s.update_physics(dt)
+                else:
+                    s.update_physics(dt)
 
             for e in self.enemy_ships:
                 if e not in self.owned_ships:
@@ -532,6 +554,8 @@ class Game:
                     self.docking,
                     self.toast_text,
                     elapsed=self.elapsed,
+                    fleet_mode=self.fleet_mode,
+                    muted=self.sfx.muted,
                 )
 
         elif self.state == GameState.INTERIOR or (
@@ -549,6 +573,8 @@ class Game:
                     self.toast_text,
                     elapsed=self.elapsed,
                     interior_session=self.interior_session,
+                    fleet_mode=self.fleet_mode,
+                    muted=self.sfx.muted,
                 )
 
         if self.state == GameState.PAUSED:

@@ -38,6 +38,7 @@ def _make_tone(
 class SoundBank:
     def __init__(self, enabled: bool = True) -> None:
         self.enabled = False
+        self.muted = False
         self.sounds: dict[str, pygame.mixer.Sound] = {}
         if not enabled:
             return
@@ -57,8 +58,12 @@ class SoundBank:
         except pygame.error:
             self.enabled = False
 
+    def toggle_mute(self) -> bool:
+        self.muted = not self.muted
+        return self.muted
+
     def play(self, name: str) -> None:
-        if not self.enabled:
+        if not self.enabled or self.muted:
             return
         snd = self.sounds.get(name)
         if snd is not None:

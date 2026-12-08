@@ -106,6 +106,7 @@ class Ship:
         self.boosting = False
         self.turning = 0.0
         self.inertial_dampeners = True
+        self.fleet_mode = "GUARD"
         self.breached = False
         self.captured = faction == "player"
         self.interior_seed = hash((name, int(x), int(y))) & 0xFFFF
@@ -253,6 +254,73 @@ class Ship:
         elif self.y > WORLD_HEIGHT - margin:
             self.y = WORLD_HEIGHT - margin
             self.vy = -abs(self.vy) * 0.4
+
+    def update_fleet_ai(
+        self,
+        dt: float,
+        active_ship: "Ship",
+        enemy_ships: list["Ship"],
+        slot_idx: int = 0,
+    ) -> None:
+        """Autonomous escort autopilot for captured/owned non-active ships."""
+        if not self.captured or self is active_ship or getattr(self, "docked_freeze", False):
+            self.thrusting = False
+            self.update_physics(dt)
+            return
+
+        tx: float | None = None
+        ty: float | None = None
+        stop_dist = 80.0
+
+        if self.fleet_mode == "FOLLOW":
+            ang_off = math.radians(active_ship.angle + 140.0 + slot_idx * 55.0)
+            tx = active_ship.x + math.cos(ang_off) * 95.0
+            ty = active_ship.y - math.sin(ang_off) * 95.0
+            stop_dist = 36.0
+        elif self.fleet_mode == "ATTACK":
+            nearest = None
+            nearest_d = float("inf")
+            for e in enemy_ships:
+                if e.captured:
+                    continue
+                d = math.hypot(e.x - self.x, e.y - self.y)
+                if d < nearest_d:
+                    nearest_d = d
+                    nearest = e
+            if nearest is not None:
+                tx, ty = nearest.x, nearest.y
+                stop_dist = max(65.0, self.radius + nearest.radius + 38.0)
+
+        if tx is None or ty is None:
+            self.thrusting = False
+            self.turning = 0.0
+            self.update_physics(dt)
+            return
+
+        dx = tx - self.x
+        dy = ty - self.y
+        dist = math.hypot(dx, dy)
+        desired_angle = math.degrees(math.atan2(-dy, dx)) % 360.0
+        diff = (desired_angle - self.angle + 180.0) % 360.0 - 180.0
+        max_turn = PLAYER_ROT_SPEED * self.rot_mult * 0.8 * dt
+        if abs(diff) > 2.0:
+            step = max(-max_turn, min(max_turn, diff))
+            self.angle = (self.angle + step) % 360.0
+            self.turning = 1.0 if step > 0 else -1.0
+        else:
+            self.turning = 0.0
+
+        if dist > stop_dist and abs(diff) < 55.0:
+            rad = math.radians(self.angle)
+            self.vx += math.cos(rad) * PLAYER_THRUST * self.thrust_mult * 0.6 * dt
+            self.vy += -math.sin(rad) * PLAYER_THRUST * self.thrust_mult * 0.6 * dt
+            self.thrusting = True
+        else:
+            self.thrusting = False
+            self.vx *= 0.94 ** (dt * 60.0)
+            self.vy *= 0.94 ** (dt * 60.0)
+
+        self.update_physics(dt)
 
     def draw(
         self,

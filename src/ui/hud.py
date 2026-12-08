@@ -85,6 +85,8 @@ class HUD:
         toast_text: str | None = None,
         elapsed: float = 0.0,
         interior_session=None,
+        fleet_mode: str = "GUARD",
+        muted: bool = False,
     ) -> None:
         hostiles = sum(1 for e in enemy_ships if not e.captured)
         speed = int(round(math.hypot(active_ship.vx, active_ship.vy)))
@@ -104,6 +106,41 @@ class HUD:
             center=True,
             font=self.font_xs,
         )
+
+        # Top-right compact Fleet AI & Audio Mute strip
+        sfx_txt = "M:MUTE" if muted else "M:SFX"
+        flt_txt = f"G:{fleet_mode[:3]}"
+        top_r_w = 96
+        self._panel(surface, pygame.Rect(INTERNAL_WIDTH - top_r_w - 6, 5, top_r_w, 16), border=BORDER_DIM)
+        self._draw_text(
+            surface,
+            f"{flt_txt} | {sfx_txt}",
+            (INTERNAL_WIDTH - top_r_w // 2 - 6, 13),
+            ORANGE if muted else CYAN,
+            center=True,
+            font=self.font_xs,
+        )
+
+        # Top-left target ship telemetry (AI state & Power) when scanning/docked in space
+        scan_target = None
+        if interior_session is None:
+            if docking.is_docked():
+                scan_target = docking.docked_target
+            elif docking.candidate_target is not None:
+                scan_target = docking.candidate_target
+        if scan_target is not None and not scan_target.captured:
+            ai_st = getattr(scan_target, "ai_state", "PATROL")
+            pwr = int(getattr(scan_target, "power", 100.0))
+            st_col = CYAN if ai_st == "DISABLED" else (YELLOW if ai_st == "SUSPICIOUS" else RED)
+            self._panel(surface, pygame.Rect(6, 5, 162, 16), border=st_col)
+            self._draw_text(
+                surface,
+                f"TRG {scan_target.name[:7]} {ai_st[:6]} PWR:{pwr}%",
+                (87, 13),
+                st_col,
+                center=True,
+                font=self.font_xs,
+            )
 
         # 2. Bottom-center MineEngineer-style docked hotbar
         bar_y = INTERNAL_HEIGHT - 28

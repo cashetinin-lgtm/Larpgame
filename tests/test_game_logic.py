@@ -17,6 +17,7 @@ from src.interior.interior_state import InteriorSession, CompositeDeck
 from src.entities.player_boarder import PlayerBoarder
 from src.entities.enemy_soldier import EnemySoldier
 from src.systems.combat import CombatSystem
+from src.audio import SoundBank
 from src.game import _resolve_ship_collision
 
 
@@ -218,6 +219,28 @@ class TestPixelBreach(unittest.TestCase):
         medic.heal_cd = 0.0
         medic.update(0.1, imap, boarder, combat, squad=[medic, ally])
         self.assertGreater(ally.hp, ally.max_hp - 30)
+
+    def test_fleet_ai_follow_attack_and_audio_mute(self) -> None:
+        sfx = SoundBank(enabled=False)
+        self.assertFalse(sfx.muted)
+        self.assertTrue(sfx.toggle_mute())
+        self.assertFalse(sfx.toggle_mute())
+
+        lead = Ship("LEAD", 500, 500, angle=0.0, faction="player", variant="corvette")
+        escort = Ship("ESCORT", 200, 500, angle=0.0, faction="player", variant="scout")
+        enemy = EnemyShip("PIRATE", 800, 500, variant="scout", seed=5)
+
+        escort.fleet_mode = "FOLLOW"
+        start_dist_lead = abs(lead.x - escort.x)
+        for _ in range(30):
+            escort.update_fleet_ai(1 / 60.0, lead, [enemy], slot_idx=1)
+        self.assertLess(abs(lead.x - escort.x), start_dist_lead)
+
+        escort.fleet_mode = "ATTACK"
+        start_dist_enemy = abs(enemy.x - escort.x)
+        for _ in range(30):
+            escort.update_fleet_ai(1 / 60.0, lead, [enemy], slot_idx=1)
+        self.assertLess(abs(enemy.x - escort.x), start_dist_enemy)
 
 
 if __name__ == "__main__":
