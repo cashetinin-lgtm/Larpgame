@@ -116,6 +116,7 @@ class HUD:
         buttons = [
             ("INERT", "Z", inertia_on, CYAN),
             ("BOOST", "SHF", boosting, YELLOW),
+            ("EMP", "SPC", not docked and interior_session is None, CYAN),
             ("SEAT", "F", interior_session is not None, CYAN),
             ("HELM", "TAB", len(owned_ships) > 1, GREEN),
             ("DOCK", "E", docked or docking.candidate_ready, ORANGE if docked else GREEN),

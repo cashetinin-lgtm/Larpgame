@@ -115,6 +115,9 @@ class Game:
         self.space_zoom = 1.0
         self.entering_interior = False
         self.entering_target: Ship | None = None
+        self.emp_cooldown = 0.0
+        self.emp_wave_timer = 0.0
+        self.emp_wave_origin = (0.0, 0.0)
         self.toast_text: str | None = None
         self.toast_timer = 0.0
 
@@ -134,6 +137,8 @@ class Game:
         self.space_zoom = 1.0
         self.entering_interior = False
         self.entering_target = None
+        self.emp_cooldown = 0.0
+        self.emp_wave_timer = 0.0
         self.toast_text = None
         self.toast_timer = 0.0
         self.space_camera.snap(start_x, start_y, WORLD_WIDTH, WORLD_HEIGHT)
@@ -218,6 +223,8 @@ class Game:
                 self.active_ship.inertial_dampeners = not self.active_ship.inertial_dampeners
                 state_txt = "ON" if self.active_ship.inertial_dampeners else "OFF (DRIFT)"
                 self._show_toast(f"INERTIAL DAMPENERS: {state_txt}", 1.6)
+            elif key == pygame.K_SPACE and not self.docking.is_docked():
+                self._fire_emp()
             elif key == pygame.K_q and self.docking.is_docked():
                 self.docking.undock()
                 self.sfx.play("undock")
@@ -264,6 +271,34 @@ class Game:
                     self.space_zoom = 2.0
                     self.state = GameState.SPACE
 
+    def _fire_emp(self) -> None:
+        if self.emp_cooldown > 0.0:
+            return
+        self.emp_cooldown = 3.5
+        self.emp_wave_timer = 0.35
+        self.emp_wave_origin = (self.active_ship.x, self.active_ship.y)
+        self.sfx.play("breach")
+        self.space_camera.trigger_shake(2.0, 0.12)
+        self.space_particles.emit_burst(
+            self.active_ship.x,
+            self.active_ship.y,
+            20,
+            [CYAN, (180, 240, 255)],
+            speed_range=(60, 150),
+            life_range=(0.2, 0.4),
+            additive=True,
+        )
+        hits = 0
+        for e in self.enemy_ships:
+            if e.captured:
+                continue
+            d = math.hypot(e.x - self.active_ship.x, e.y - self.active_ship.y)
+            if d <= self.active_ship.radius + e.radius + 140.0:
+                e.apply_emp(8.0)
+                hits += 1
+        if hits > 0:
+            self._show_toast(f"EMP HIT! {hits} SHIP(S) DISABLED (8s)", 2.0)
+
     def _trigger_breach_cut(self) -> None:
         if self.breach_minigame is None:
             return
@@ -296,6 +331,10 @@ class Game:
 
     def _update(self, dt: float) -> None:
         self.elapsed += dt
+        if self.emp_cooldown > 0.0:
+            self.emp_cooldown = max(0.0, self.emp_cooldown - dt)
+        if self.emp_wave_timer > 0.0:
+            self.emp_wave_timer = max(0.0, self.emp_wave_timer - dt)
         if self.toast_timer > 0:
             self.toast_timer = max(0.0, self.toast_timer - dt)
             if self.toast_timer == 0:
@@ -327,7 +366,7 @@ class Game:
 
             for e in self.enemy_ships:
                 if e not in self.owned_ships:
-                    e.update_ai(dt, all_ships)
+                    e.update_ai(dt, all_ships, player_ship=self.active_ship)
 
             # Exact OBB hull collision so ships never clip into each other
             docked_pair = (
@@ -459,6 +498,12 @@ class Game:
 
             self.docking.draw(self.canvas, self.active_ship, self.space_camera, self.elapsed)
             self.space_particles.draw(self.canvas, self.space_camera)
+
+            if self.emp_wave_timer > 0.0:
+                progress = 1.0 - (self.emp_wave_timer / 0.35)
+                ox, oy = self.space_camera.world_to_screen(*self.emp_wave_origin)
+                rad = int(20 + progress * (self.active_ship.radius + 150.0))
+                pygame.draw.circle(self.canvas, CYAN, (ox, oy), rad, 1)
 
             if self.space_zoom > 1.01:
                 zw = max(160, int(INTERNAL_WIDTH / self.space_zoom))

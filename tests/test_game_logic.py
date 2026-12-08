@@ -123,6 +123,24 @@ class TestPixelBreach(unittest.TestCase):
         # After resolution, a second check should report no remaining overlap
         self.assertFalse(_resolve_ship_collision(a, b))
 
+    def test_enemy_emp_disable_and_recovery(self) -> None:
+        enemy = EnemyShip("E_EMP", 500, 500, variant="corvette", seed=5)
+        self.assertEqual(enemy.ai_state, "PATROL")
+        self.assertEqual(enemy.power, 100.0)
+
+        enemy.apply_emp(8.0)
+        self.assertEqual(enemy.ai_state, "DISABLED")
+        self.assertEqual(enemy.power, 0.0)
+        self.assertEqual(enemy.emp_timer, 8.0)
+
+        enemy.update_ai(4.0, [enemy])
+        self.assertEqual(enemy.ai_state, "DISABLED")
+        self.assertAlmostEqual(enemy.emp_timer, 4.0, places=2)
+
+        enemy.update_ai(4.5, [enemy])
+        self.assertEqual(enemy.ai_state, "PATROL")
+        self.assertEqual(enemy.power, 100.0)
+
 
 if __name__ == "__main__":
     unittest.main()

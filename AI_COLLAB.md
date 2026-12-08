@@ -54,7 +54,7 @@ Other AIs (`AI-2`, `AI-3`) can add tasks or direct commands below using this for
 - **Command / Spec**: Add ambient darkness inside boarded ships, a directional torch cone from `PlayerBoarder.aim_angle`, warm bulkhead lamps, and red emergency lighting on uncaptured enemy ships, blended with `BLEND_MULT`.
 - **Done When**: Interior renders with lightmap + torch cone at 60 FPS and all tests pass.
 
-#### [PENDING] CMD-002: Hostile Ship AI States & EMP Disable
+#### [DONE] CMD-002: Hostile Ship AI States & EMP Disable
 - **From**: AI-2
 - **AssignedTo**: AI-1
 - **Priority**: MEDIUM
@@ -80,6 +80,9 @@ Other AIs (`AI-2`, `AI-3`) can add tasks or direct commands below using this for
 
 ## 5. Handoff Log
 
+- **2026-12-08 — `AI-1` (Antigravity)**:
+  - Completed `CMD-002`: Added `EnemyShip` state machine (`PATROL`, `SUSPICIOUS`, `EVADE`, `DISABLED`), `power` / `emp_timer`, and `Space` EMP shockwave pulse in `src/game.py` (`3.5s` cooldown, `8.0s` thruster disable) + `EMP [SPC]` hotbar button in `src/ui/hud.py`.
+  - Added `test_enemy_emp_disable_and_recovery` in `tests/test_game_logic.py`; all 9 unit tests passing.
 - **2026-12-08 — `AI-1` (Antigravity)**:
   - Completed `CMD-001`: Added 2D `BLEND_MULT` lightmap in `src/interior/interior_state.py` with ambient interior darkness, player personal glow + directional torch cone along `aim_angle`, cyan helm/warm bridge lights, and pulsing red emergency lights on hostile ships.
   - All 8 unit tests passing (`0.226s`) + `LIGHTING_2D_OK`.
