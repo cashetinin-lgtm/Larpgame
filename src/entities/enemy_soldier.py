@@ -102,9 +102,15 @@ class EnemySoldier:
             return
         sx, sy = camera.world_to_screen(self.x, self.y)
         half = self.size // 2
-        color = WHITE if self.hit_flash > 0 else RED
-        pygame.draw.rect(surface, color, (sx - half, sy - half, self.size, self.size))
-        pygame.draw.rect(surface, ORANGE, (sx - half + 2, sy - half + 2, self.size - 4, 3))
+        suit = WHITE if self.hit_flash > 0 else (185, 55, 65)
+        pygame.draw.rect(surface, (70, 50, 62), (sx - half, sy - half + 1, self.size, self.size - 1))
+        pygame.draw.circle(surface, suit, (sx, sy - 1), 4)
+        vx = sx + int(round(math.cos(self.aim_angle) * 2))
+        vy = sy - 1 + int(round(math.sin(self.aim_angle) * 2))
+        pygame.draw.rect(surface, ORANGE, (vx - 2, vy - 1, 4, 2))
+        gx = sx + int(round(math.cos(self.aim_angle) * 6))
+        gy = sy + int(round(math.sin(self.aim_angle) * 6))
+        pygame.draw.line(surface, (160, 140, 150), (sx, sy), (gx, gy), 2)
 
         # Mini HP bar above soldier if damaged
         if self.hp < self.max_hp:

@@ -125,6 +125,19 @@ class HUD:
         ]
         total_w = len(buttons) * btn_w + (len(buttons) - 1) * gap
         start_x = (INTERNAL_WIDTH - 154 - total_w) // 2 + 6
+        # Thin MineEngineer-style meter strip above hotbar (speed + EVA HP)
+        meter_w = (total_w - 6) // 2
+        spd_ratio = min(1.0, speed / 200.0)
+        pygame.draw.rect(surface, (10, 20, 32), (start_x, bar_y - 6, meter_w, 4))
+        pygame.draw.rect(surface, YELLOW if boosting else CYAN, (start_x + 1, bar_y - 5, int((meter_w - 2) * spd_ratio), 2))
+        pygame.draw.rect(surface, BORDER_DIM, (start_x, bar_y - 6, meter_w, 4), 1)
+
+        hp_val = interior_session.boarder.hp / interior_session.boarder.max_hp if interior_session else 1.0
+        hp_x = start_x + meter_w + 6
+        pygame.draw.rect(surface, (10, 20, 32), (hp_x, bar_y - 6, meter_w, 4))
+        pygame.draw.rect(surface, GREEN if hp_val > 0.4 else RED, (hp_x + 1, bar_y - 5, int((meter_w - 2) * hp_val), 2))
+        pygame.draw.rect(surface, BORDER_DIM, (hp_x, bar_y - 6, meter_w, 4), 1)
+
         for i, (lbl, key_txt, is_on, acc) in enumerate(buttons):
             bx = start_x + i * (btn_w + gap)
             self._draw_icon_button(surface, bx, bar_y, btn_w, btn_h, lbl, key_txt, active=is_on, accent=acc)
@@ -170,6 +183,13 @@ class HUD:
         pygame.draw.circle(surface, BORDER_DIM, (rcx, rcy), rr // 2, 1)
         pygame.draw.line(surface, (20, 50, 70), (rcx - rr + 2, rcy), (rcx + rr - 2, rcy), 1)
         pygame.draw.line(surface, (20, 50, 70), (rcx, rcy - rr + 2), (rcx, rcy + rr - 2), 1)
+        for t in range(8):
+            ang = t * (math.pi / 4.0)
+            tx1 = rcx + int(math.cos(ang) * (rr - 3))
+            ty1 = rcy + int(math.sin(ang) * (rr - 3))
+            tx2 = rcx + int(math.cos(ang) * rr)
+            ty2 = rcy + int(math.sin(ang) * rr)
+            pygame.draw.line(surface, BORDER_CYAN, (tx1, ty1), (tx2, ty2), 1)
 
         radar_range = 1350.0
         for e in enemy_ships:
@@ -260,8 +280,8 @@ class HUD:
         if prompt:
             pw_p = len(prompt) * 6 + 16
             px_p = start_x + total_w // 2 - pw_p // 2
-            self._panel(surface, pygame.Rect(px_p, bar_y - 20, pw_p, 15), border=prompt_col)
-            self._draw_text(surface, prompt, (px_p + pw_p // 2, bar_y - 12), prompt_col, center=True, font=self.font_xs)
+            self._panel(surface, pygame.Rect(px_p, bar_y - 25, pw_p, 15), border=prompt_col)
+            self._draw_text(surface, prompt, (px_p + pw_p // 2, bar_y - 17), prompt_col, center=True, font=self.font_xs)
 
         if toast_text:
             tw = len(toast_text) * 6 + 18

@@ -108,13 +108,23 @@ class PlayerBoarder:
     def draw(self, surface: pygame.Surface, camera) -> None:
         sx, sy = camera.world_to_screen(self.x, self.y)
         half = self.size // 2
-        body_color = WHITE if self.hit_flash > 0 else BLUE
-        pygame.draw.rect(surface, body_color, (sx - half, sy - half, self.size, self.size))
-        pygame.draw.rect(surface, CYAN, (sx - half + 2, sy - half + 2, self.size - 4, 4))
+        # Orange EVA jetpack behind suit opposite aim direction
+        bx = sx - int(round(math.cos(self.aim_angle) * 4))
+        by = sy - int(round(math.sin(self.aim_angle) * 4))
+        pygame.draw.rect(surface, (235, 130, 45), (bx - 3, by - 3, 6, 6))
 
-        # Pixel gun barrel toward aim_angle
+        # White EVA space-suit helmet & shoulders
+        suit = (255, 120, 120) if self.hit_flash > 0 else WHITE
+        pygame.draw.rect(surface, (180, 195, 215), (sx - half, sy - half + 1, self.size, self.size - 1))
+        pygame.draw.circle(surface, suit, (sx, sy - 1), 4)
+        # Cyan visor facing aim direction
+        vx = sx + int(round(math.cos(self.aim_angle) * 2))
+        vy = sy - 1 + int(round(math.sin(self.aim_angle) * 2))
+        pygame.draw.rect(surface, CYAN, (vx - 2, vy - 1, 4, 2))
+
+        # Pixel plasma rifle toward aim_angle
         gx = sx + int(round(math.cos(self.aim_angle) * 7))
         gy = sy + int(round(math.sin(self.aim_angle) * 7))
-        pygame.draw.line(surface, WHITE, (sx, sy), (gx, gy), 2)
+        pygame.draw.line(surface, (190, 210, 230), (sx, sy), (gx, gy), 2)
         if self.muzzle_flash > 0:
             pygame.draw.circle(surface, (255, 235, 110), (gx, gy), 3)

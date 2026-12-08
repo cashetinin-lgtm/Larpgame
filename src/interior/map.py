@@ -226,15 +226,26 @@ class InteriorMap:
                     if c % 3 == 0 and c > 0:
                         pygame.draw.line(surf, (44, 50, 66), (sx, sy), (sx, sy + block_size - 1), 1)
 
-                    # Clean centerline accent stripe
+                    # Clean centerline yellow/orange industrial conduit + accent trim
                     if r == mid_r and 2 <= c <= self.cols - 4:
                         pygame.draw.line(
                             surf,
-                            wall_trim,
+                            (230, 170, 60),
                             (sx, sy + block_size // 2),
                             (sx + block_size - 1, sy + block_size // 2),
+                            2,
+                        )
+                        pygame.draw.line(
+                            surf,
+                            wall_trim,
+                            (sx, sy + 1),
+                            (sx + block_size - 1, sy + 1),
                             1,
                         )
+
+                    # Engine bay cooling vents near stern
+                    if c in (1, 2) and 1 < r < self.rows - 2 and r != mid_r:
+                        pygame.draw.rect(surf, (38, 44, 56), (sx + 2, sy + 2, max(2, block_size - 4), max(2, block_size - 4)))
 
                     # Cockpit canopy at console tile
                     if tile == CONSOLE:
@@ -261,6 +272,7 @@ class InteriorMap:
                         pygame.draw.line(surf, wall_trim, (sx + block_size - 1, sy), (sx + block_size - 1, sy + block_size - 1), 1)
         else:
             full_surf = pygame.Surface((self.width_px, self.height_px), pygame.SRCALPHA)
+            mid_r = self.rows // 2
             for r in range(self.rows):
                 for c in range(self.cols):
                     tile = self.grid[r][c]
@@ -274,16 +286,23 @@ class InteriorMap:
                         wall_trim=wall_trim,
                         breach_open=breached,
                     )
+                    # Industrial yellow power pipe along centerline floor
+                    if tile == FLOOR and r == mid_r and 1 <= c <= self.cols - 4:
+                        sx, sy = c * TILE_SIZE, r * TILE_SIZE
+                        pygame.draw.line(full_surf, (215, 155, 50), (sx, sy + 8), (sx + TILE_SIZE - 1, sy + 8), 2)
+                        pygame.draw.line(full_surf, (250, 205, 95), (sx, sy + 7), (sx + TILE_SIZE - 1, sy + 7), 1)
             hull_scaled = pygame.transform.scale(full_surf, (scaled_w, scaled_h))
             surf = pygame.Surface((scaled_w + pad_left, scaled_h), pygame.SRCALPHA)
             surf.blit(hull_scaled, (pad_left, 0))
 
-        # Draw industrial thruster nozzles along the stern (left side, c == 0)
+        # Draw industrial thruster engine blocks along the stern (left side, c == 0)
         for r in range(1, self.rows - 1):
             if self.grid[r][0] == WALL and r % 2 == 1:
                 ny = r * block_size + 1
-                pygame.draw.rect(surf, (52, 58, 72), (1, ny, 5, max(3, block_size - 2)))
-                pygame.draw.rect(surf, wall_trim, (1, ny, 5, max(3, block_size - 2)), 1)
+                eh = max(4, block_size - 2)
+                pygame.draw.rect(surf, (48, 54, 68), (0, ny, 6, eh))
+                pygame.draw.rect(surf, wall_trim, (0, ny, 6, eh), 1)
+                pygame.draw.rect(surf, ORANGE, (0, ny + 1, 2, max(2, eh - 2)))
         return surf
 
     def draw(self, surface: pygame.Surface, camera) -> None:
