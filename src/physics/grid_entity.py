@@ -142,6 +142,9 @@ class GridEntity:
         self.total_mass = 1.0
         self.com_gx = 0.0
         self.com_gy = 0.0
+        self.bbox_cx = 0.0
+        self.bbox_cy = 0.0
+        self.radius = TILE_SIZE
         self.moment_of_inertia = 1000.0
         self.thrusting = False
 
@@ -176,6 +179,14 @@ class GridEntity:
         self.com_gx = sum_x / self.total_mass
         self.com_gy = sum_y / self.total_mass
 
+        min_x = min(gx for gx, _ in self.cells)
+        max_x = max(gx for gx, _ in self.cells)
+        min_y = min(gy for _, gy in self.cells)
+        max_y = max(gy for _, gy in self.cells)
+        self.bbox_cx = (min_x + max_x) * 0.5
+        self.bbox_cy = (min_y + max_y) * 0.5
+        self.radius = max(TILE_SIZE, math.hypot((max_x - min_x + 1) * TILE_SIZE * 0.5, (max_y - min_y + 1) * TILE_SIZE * 0.5))
+
         inertia = 0.0
         for (gx, gy), b in self.cells.items():
             rx = (gx - self.com_gx) * TILE_SIZE
@@ -194,33 +205,42 @@ class GridEntity:
         total_fx = 0.0
         total_fy = 0.0
         total_torque = 0.0
+        has_gyro = False
         self.thrusting = thrust_fwd > 0.0
 
         # Sum thruster forces & real torque tau = r x F around centerOfMass
         for (gx, gy), b in self.cells.items():
             d = b.definition
             if d.thrust_n > 0.0 and b.build_progress >= 1.0:
-                # Thruster pushes along its local facing (rotation=0 pushes +X forward)
                 t_rad = math.radians(b.rotation)
                 dir_lx = math.cos(t_rad)
                 dir_ly = -math.sin(t_rad)
 
-                # Activate if aligned with player thrust request
                 drive = max(0.0, thrust_fwd * dir_lx + thrust_strafe * dir_ly)
                 if drive > 0.0:
                     f_local_x = dir_lx * d.thrust_n * drive * 0.008
                     f_local_y = dir_ly * d.thrust_n * drive * 0.008
                     rx = (gx - self.com_gx) * TILE_SIZE
                     ry = (gy - self.com_gy) * TILE_SIZE
-                    # 2D cross product r x F -> torque
                     total_torque += (rx * (-f_local_y) - ry * f_local_x) * 0.04
 
-                    # Transform local force to world
                     total_fx += f_local_x * cos_a - f_local_y * sin_a
                     total_fy += f_local_x * sin_a + f_local_y * cos_a
 
+            if d.id == "cockpit" and b.build_progress >= 1.0:
+                # Built-in RCS micro-thrusters for reverse & strafe maneuvering
+                rcs_x = min(0.0, thrust_fwd) * 90.0
+                rcs_y = thrust_strafe * 90.0
+                total_fx += rcs_x * cos_a - rcs_y * sin_a
+                total_fy += rcs_x * sin_a + rcs_y * cos_a
+
             if d.gyro_torque > 0.0 and b.build_progress >= 1.0:
+                has_gyro = True
                 total_torque += rot_input * d.gyro_torque * 0.05
+
+        # Gyroscope auto-trims unwanted CoM torque when dampeners are active
+        if self.dampeners and has_gyro and rot_input == 0.0:
+            total_torque = 0.0
 
         # Linear acceleration a = F / m
         self.vx += (total_fx / self.total_mass) * dt
@@ -255,6 +275,16 @@ class GridEntity:
         wx = self.x + lx * math.cos(rad) + ly * math.sin(rad)
         wy = self.y - lx * math.sin(rad) + ly * math.cos(rad)
         return wx, wy
+
+    def world_to_grid(self, wx: float, wy: float) -> tuple[int, int]:
+        dx = wx - self.x
+        dy = wy - self.y
+        rad = math.radians(self.angle)
+        lx = dx * math.cos(rad) - dy * math.sin(rad)
+        ly = dx * math.sin(rad) + dy * math.cos(rad)
+        gx = int(round(lx / TILE_SIZE + self.com_gx))
+        gy = int(round(ly / TILE_SIZE + self.com_gy))
+        return gx, gy
 
     def damage_block(self, gx: int, gy: int, dmg: int) -> list["GridEntity"]:
         """Apply damage to cell (gx, gy). Returns newly split GridEntities if BFS finds islands."""
@@ -358,8 +388,9 @@ class GridEntity:
         if self._dirty or self._cached_surface is None:
             self._rebuild_surface()
 
-        # Rotate with nearest-neighbor and snap blit position to integer pixels
+        # Rotate with nearest-neighbor and align bounding-box center to world(bbox_cx, bbox_cy)
         rotated = pygame.transform.rotate(self._cached_surface, self.angle)
-        sx = int(round(self.x - cam_x))
-        sy = int(round(self.y - cam_y))
+        cx, cy = self.local_to_world(self.bbox_cx, self.bbox_cy)
+        sx = int(round(cx - cam_x))
+        sy = int(round(cy - cam_y))
         surface.blit(rotated, rotated.get_rect(center=(sx, sy)))

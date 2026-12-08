@@ -100,16 +100,7 @@ class Game:
         self._log_accum = 0.0
 
     def _screen_to_grid(self, sx: float, sy: float) -> tuple[int, int]:
-        wx = sx + self.cam_x
-        wy = sy + self.cam_y
-        dx = wx - self.player_ship.x
-        dy = wy - self.player_ship.y
-        rad = math.radians(-self.player_ship.angle)
-        lx = dx * math.cos(rad) + dy * math.sin(rad)
-        ly = -dx * math.sin(rad) + dy * math.cos(rad)
-        gx = int(round(lx / TILE_SIZE + self.player_ship.com_gx))
-        gy = int(round(ly / TILE_SIZE + self.player_ship.com_gy))
-        return gx, gy
+        return self.player_ship.world_to_grid(sx + self.cam_x, sy + self.cam_y)
 
     def _can_place_at(self, gx: int, gy: int) -> bool:
         if (gx, gy) in self.player_ship.cells:
@@ -175,6 +166,48 @@ class Game:
                 g.apply_controls(0.0, 0.0, 0.0, dt)
             g.step_physics(dt)
 
+        # Grid-to-grid collision separation & bounce
+        for i in range(len(self.grids)):
+            for j in range(i + 1, len(self.grids)):
+                a, b = self.grids[i], self.grids[j]
+                dx = b.x - a.x
+                dy = b.y - a.y
+                dist = math.hypot(dx, dy)
+                min_dist = (a.radius + b.radius) * 0.78
+                if 0.01 < dist < min_dist:
+                    nx, ny = dx / dist, dy / dist
+                    overlap = (min_dist - dist) * 0.5
+                    a.x -= nx * overlap
+                    a.y -= ny * overlap
+                    b.x += nx * overlap
+                    b.y += ny * overlap
+                    rel_vn = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny
+                    if rel_vn < 0.0:
+                        imp = -rel_vn * 0.65
+                        a.vx -= nx * imp
+                        a.vy -= ny * imp
+                        b.vx += nx * imp
+                        b.vy += ny * imp
+
+        # Grid-to-asteroid chunk collision
+        for g in self.grids:
+            if g.is_static:
+                continue
+            for (gx, gy) in g.cells:
+                wx, wy = g.local_to_world(gx, gy)
+                if self.chunks.has_tile_at_world(wx, wy):
+                    dx = g.x - wx
+                    dy = g.y - wy
+                    d = math.hypot(dx, dy) or 1.0
+                    nx, ny = dx / d, dy / d
+                    g.x += nx * 3.0
+                    g.y += ny * 3.0
+                    vn = g.vx * nx + g.vy * ny
+                    if vn < 0.0:
+                        g.vx -= nx * vn * 1.35
+                        g.vy -= ny * vn * 1.35
+                    break
+
         # Update projectiles & exact (gx, gy) block hit + BFS Grid-Split!
         alive_proj: list[Projectile] = []
         newly_split: list[GridEntity] = []
@@ -185,17 +218,15 @@ class Game:
             p.x += p.vx * dt
             p.y += p.vy * dt
 
+            if self.chunks.has_tile_at_world(p.x, p.y):
+                self.particles.emit_burst(p.x, p.y, 5, [WARN_ORANGE], additive=True)
+                continue
+
             hit = False
             for g in self.grids:
                 if g is p.owner or not g.cells:
                     continue
-                dx = p.x - g.x
-                dy = p.y - g.y
-                rad = math.radians(-g.angle)
-                lx = dx * math.cos(rad) + dy * math.sin(rad)
-                ly = -dx * math.sin(rad) + dy * math.cos(rad)
-                gx = int(round(lx / TILE_SIZE + g.com_gx))
-                gy = int(round(ly / TILE_SIZE + g.com_gy))
+                gx, gy = g.world_to_grid(p.x, p.y)
                 if (gx, gy) in g.cells:
                     self.sfx.play("hit")
                     self.particles.emit_burst(p.x, p.y, 10, [WARN_ORANGE, ALARM_RED], additive=True)
@@ -246,7 +277,7 @@ class Game:
                 self.ui.selected_slot = event.key - pygame.K_1
             elif event.key == pygame.K_0:
                 self.ui.selected_slot = 9
-        elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 3 and self.build_mode:
+        elif event.type == pygame.MOUSEBUTTONDOWN and event.button in (1, 3) and self.build_mode:
             mx, my = pygame.mouse.get_pos()
             gx, gy = self._screen_to_grid(mx / self.scale, my / self.scale)
             if self._can_place_at(gx, gy):

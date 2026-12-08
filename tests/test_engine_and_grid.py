@@ -72,6 +72,15 @@ class TestMineEngineerMilestones1And2(unittest.TestCase):
         g._draw()
         self.assertGreaterEqual(len(g.grids), 3)
 
+    def test_world_to_grid_round_trip_at_rotation(self) -> None:
+        grid = GridEntity("ROT", 250.0, -140.0, angle=47.0)
+        grid.add_block(make_block("light_armor", 0, 0))
+        grid.add_block(make_block("uranium_reactor", 2, -1))
+        for gx, gy in ((0, 0), (2, -1), (1, 0)):
+            wx, wy = grid.local_to_world(gx, gy)
+            rx, ry = grid.world_to_grid(wx, wy)
+            self.assertEqual((rx, ry), (gx, gy))
+
 
 if __name__ == "__main__":
     unittest.main()

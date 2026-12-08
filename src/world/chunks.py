@@ -122,6 +122,15 @@ class ChunkManager:
             self.chunks[key] = Chunk(cx, cy, seed=self.seed)
         return self.chunks[key]
 
+    def has_tile_at_world(self, wx: float, wy: float) -> bool:
+        tx_world = math.floor(wx / TILE_SIZE)
+        ty_world = math.floor(wy / TILE_SIZE)
+        cx = math.floor(tx_world / CHUNK_SIZE)
+        cy = math.floor(ty_world / CHUNK_SIZE)
+        tx = tx_world - cx * CHUNK_SIZE
+        ty = ty_world - cy * CHUNK_SIZE
+        return (tx, ty) in self.get_chunk(cx, cy).tiles
+
     def draw_visible(self, surface: pygame.Surface, cam_x: float, cam_y: float) -> int:
         chunk_px = CHUNK_SIZE * TILE_SIZE
         c_left = math.floor(cam_x / chunk_px)
