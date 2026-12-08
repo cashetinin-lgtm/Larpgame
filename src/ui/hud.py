@@ -95,6 +95,7 @@ class HUD:
         zoom: float = 1.0,
         solar_flare_warn: float = 0.0,
         solar_flare_active: float = 0.0,
+        build_label: str | None = None,
     ) -> None:
         hostiles = sum(1 for e in enemy_ships if not e.captured)
         speed = int(round(math.hypot(active_ship.vx, active_ship.vy)))
@@ -384,6 +385,17 @@ class HUD:
                 f"SOLAR FLARE IN {solar_flare_warn:.1f}s",
                 (INTERNAL_WIDTH // 2, 53),
                 YELLOW,
+                center=True,
+                font=self.font_xs,
+            )
+
+        if build_label is not None:
+            self._panel(surface, pygame.Rect(INTERNAL_WIDTH // 2 - 122, 62, 244, 14), border=GREEN)
+            self._draw_text(
+                surface,
+                f"BUILD [1-4]: {build_label} | LMB ADD / RMB GRIND",
+                (INTERNAL_WIDTH // 2, 69),
+                GREEN,
                 center=True,
                 font=self.font_xs,
             )

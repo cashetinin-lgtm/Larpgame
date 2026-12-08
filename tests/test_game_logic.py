@@ -23,6 +23,8 @@ from src.audio import SoundBank
 from src.world.space import Starfield
 from src.world.chunks import ChunkManager, Chunk, auto_tile_mask, VOID, IRON_ORE, STONE
 from src.world.spawner import spawn_sector_enemies
+from src.data.blocks import BlockInstance, render_block_sprite
+from src.physics.grid_entity import GridEntity
 from src.systems.save_load import save_run, load_run
 from src.game import _resolve_ship_collision
 
@@ -337,6 +339,45 @@ class TestPixelBreach(unittest.TestCase):
         yielded = cm.mine_tile_at(5 * 16 + 8, 5 * 16 + 8, 999.0)
         self.assertGreater(yielded, 0)
         self.assertEqual(cm.tile_at_world(5 * 16 + 8, 5 * 16 + 8), VOID)
+
+    def test_grid_entity_torque_and_bfs_split(self) -> None:
+        # 4 visual block states
+        for prog, hp, expected in (
+            (0.0, 100, "blueprint"),
+            (0.5, 100, "frame"),
+            (1.0, 100, "complete"),
+            (1.0, 40, "damaged"),
+        ):
+            blk = BlockInstance("hull", 0, 0, hp=hp, build_progress=prog)
+            self.assertEqual(blk.visual_state, expected)
+            self.assertEqual(render_block_sprite(blk).get_size(), (16, 16))
+
+        # Off-center thruster generates non-zero angular torque tau = r x F
+        grid = GridEntity(500.0, 500.0, vx=20.0, vy=0.0, angle=0.0, omega=1.5)
+        grid.add_block(0, 0, "cockpit")
+        grid.add_block(1, 0, "hull")       # bridge cell
+        grid.add_block(2, 0, "hull")       # wing root
+        grid.add_block(2, 1, "thruster")   # off-axis wing thruster
+        grid.step_physics(0.1, thrust_cmd=1.0, rot_cmd=0.0, dampeners=False)
+        self.assertNotEqual(grid.omega, 0.0)
+
+        # Destroy bridge (1, 0) -> triggers BFS grid-split into spinning wing fragment
+        destroyed, frags = grid.damage_cell(1, 0, 999)
+        self.assertTrue(destroyed)
+        self.assertEqual(len(frags), 1)
+        self.assertEqual(len(grid.cells), 1)
+        self.assertIn((0, 0), grid.cells)
+        self.assertEqual(len(frags[0].cells), 2)
+        # Tangential velocity v_new = v + omega x r differs from zero-omega drift
+        self.assertNotAlmostEqual(frags[0].vy, grid.vy, places=2)
+
+        # Adding thruster module to Ship increases thrust multiplier cleanly
+        ship = Ship("BUILDER", 400, 400, variant="corvette")
+        base_thrust = ship.base_thrust_mult
+        ship.module_grid.add_block(2, 0, "thruster")
+        extra_t, _ = ship.get_module_bonuses()
+        self.assertGreater(extra_t, 0.0)
+        self.assertGreater(base_thrust * (1.0 + extra_t), base_thrust)
 
 
 if __name__ == "__main__":

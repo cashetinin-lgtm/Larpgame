@@ -20,7 +20,6 @@ Kopiere einfach eine Zeile unter den passenden Bereich:
 *(Alle geplanten Quick-Wins umgesetzt!)*
 
 ## 4. MineEngineer Sandbox-Roadmap (Ausbau)
-- [ ] **Meilenstein 2 (`CMD-005`)**: Modulares `GridEntity` (Masse/Schwerpunkt/Drehmoment) & BFS-Grid-Split.
 - [ ] **Meilenstein 3 (`CMD-006`)**: EVA (`12×28`), Planeten-Gravitation/Schichten, Drill/Welder/Grinder & 10 Erze.
 - [ ] **Meilenstein 4 (`CMD-007`)**: Förderbänder, Dock-Connectors, Maschinen (`ORE -> INGOTS -> PARTS`), Strom-/O2-Solver.
 - [ ] **Meilenstein 5 (`CMD-008`)**: Node-Editor (`P`), Rotoren/Hinges, Auto-Turrets, ORION-Tutorial & vollständiger Grid-Savegame.
@@ -49,3 +48,4 @@ Kopiere einfach eine Zeile unter den passenden Bereich:
 - [x] **Asteroiden-Abbau, Kollision & Solar-Flare-Event**: Abbau-Laser per Linksklick (+Schrott) & periodischer Ionensturm
 - [x] **Minimap-Zoom (`V`) & `F3`-Debug-Overlay**: Umschaltbarer Radar-Zoom + Telemetrie-Debug-Anzeige
 - [x] **MineEngineer Meilenstein 1 (`CMD-004`)**: Deterministische `60 Hz / 10 Hz`-Loops, Dark-Space-Industrial-Palette & `32×32` Streaming-Chunks (`auto_tile_mask`)
+- [x] **MineEngineer Meilenstein 2 (`CMD-005`)**: Modulare Blöcke mit 4 Zuständen (`Blueprint`, `Frame`, `Fertig`, `Risse`), Schwerpunkt/Drehmoment-Physik, Bau-Modus (`B` + `1-4`) & BFS-Grid-Split-Trümmer

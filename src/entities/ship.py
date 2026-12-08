@@ -21,6 +21,8 @@ from settings import (
     YELLOW,
 )
 from src.interior.map import InteriorMap
+from src.data.blocks import render_block_sprite
+from src.physics.grid_entity import GridEntity
 
 
 def make_ship_sprite(hull_color: tuple[int, int, int], accent_color: tuple[int, int, int], variant: str = "corvette") -> pygame.Surface:
@@ -112,8 +114,28 @@ class Ship:
         self.captured = faction == "player"
         self.interior_seed = hash((name, int(x), int(y))) & 0xFFFF
         self.interior_map = InteriorMap(variant=variant, seed=self.interior_seed)
+        self.module_grid = GridEntity(x, y, angle=-math.radians(angle))
+        self.module_grid.add_block(0, 0, "cockpit")
+        for gx, gy in ((1, 0), (-1, 0), (0, -1), (0, 1)):
+            self.module_grid.add_block(gx, gy, "hull")
+        if variant != "scout":
+            self.module_grid.add_block(-2, 0, "thruster")
+        self.core_cells = set(self.module_grid.cells.keys())
         self._rebuild_sprite()
         self.radius = max(self.base_sprite.get_width(), self.base_sprite.get_height()) * 0.42
+
+    def get_module_bonuses(self) -> tuple[float, float]:
+        """Return (extra_thrust_ratio, extra_rot_ratio) from player-built ship modules."""
+        extra_thrust = 0.0
+        extra_rot = 0.0
+        for pos, b in self.module_grid.cells.items():
+            if pos in self.core_cells or b.build_progress < 1.0:
+                continue
+            if b.block_id == "thruster":
+                extra_thrust += 0.06
+            elif b.block_id == "gyro":
+                extra_rot += 0.08
+        return extra_thrust, extra_rot
 
     def _rebuild_sprite(self) -> None:
         if self.captured:
@@ -256,6 +278,12 @@ class Ship:
             self.y = WORLD_HEIGHT - margin
             self.vy = -abs(self.vy) * 0.4
 
+        self.module_grid.x = self.x
+        self.module_grid.y = self.y
+        self.module_grid.vx = self.vx
+        self.module_grid.vy = self.vy
+        self.module_grid.angle = -math.radians(self.angle)
+
     def update_fleet_ai(
         self,
         dt: float,
@@ -332,9 +360,24 @@ class Ship:
     ) -> None:
         sx, sy = camera.world_to_screen(self.x, self.y)
         sprite = self.interior_sprite if show_interior else self.roof_sprite
-        rotated = pygame.transform.rotate(sprite, self.angle)
+        rot = pygame.transform.rotate(sprite, self.angle)
+        rect = rot.get_rect(center=(sx, sy)) if False else None
+        rotated = rot
         rect = rotated.get_rect(center=(sx, sy))
         surface.blit(rotated, rect)
+
+        # Render player-built modular blocks attached beyond the core hull
+        rad = math.radians(self.angle)
+        ca, sa = math.cos(rad), math.sin(rad)
+        for (gx, gy), b in self.module_grid.cells.items():
+            if (gx, gy) in self.core_cells:
+                continue
+            bx = self.x + (gx * 8.0) * ca + (gy * 8.0) * sa
+            by = self.y - (gx * 8.0) * sa + (gy * 8.0) * ca
+            bsx, bsy = camera.world_to_screen(bx, by)
+            blk8 = pygame.transform.scale(render_block_sprite(b), (8, 8))
+            brot = pygame.transform.rotate(blk8, self.angle)
+            surface.blit(brot, brot.get_rect(center=(int(round(bsx)), int(round(bsy)))))
 
         # Thruster flames at the stern
         if self.thrusting:

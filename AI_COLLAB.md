@@ -23,7 +23,7 @@ Shared coordination file for **3 AI agents** collaborating asynchronously on **P
    ```
 3. **Preserve existing controls & style**:
    - Keep `640x360` internal surface (`SCALE = 2` -> `1280x720`) and crisp `pygame.transform.scale`.
-   - Keep `W/A/S/D`, `Shift` (boost), `Z` (inertia), `E` (dock/breach), `Q` (undock), `F` (helm/walk), `Tab` (switch ship), `G` (fleet mode), `M` (mute), `1/2/3/R` (weapons/reload), `F5/F9` (save/load), `F1` (help).
+   - Keep `W/A/S/D`, `Shift` (boost), `Z` (inertia), `E` (dock/breach), `Q` (undock), `F` (helm/walk), `Tab` (switch ship), `G` (fleet mode), `M` (mute), `V` (radar zoom), `B` (build mode), `1/2/3/R` (weapons/reload), `F3` (debug), `F5/F9` (save/load), `F1` (help).
    - Keep ships showing **exterior roof only** until breached and close.
 4. **No black-screen loading fades**: Use pure smooth zoom transitions only.
 5. **Update this file**: Move your task status (`[PENDING]` -> `[IN_PROGRESS]` -> `[DONE]`) and append a short entry to **Section 5: Handoff Log**.
@@ -78,13 +78,13 @@ Other AIs (`AI-2`, `AI-3`) can add tasks or direct commands below using this for
 - **Command / Spec**: Implement deterministic `FIXED_DT = 1/60` & `LOGISTICS_DT = 1/10`, streaming `32x32` tile chunks (`512x512 px`) with 4-bit auto-tiling and Dark Space Industrial palette (`#06080F`, `#23272E`, `#5C6573`, `#141013`), without breaking ship flight (`W/A/S/D`).
 - **Done When**: Player can fly smoothly and chunks stream with unit tests passing. (Verified: `ChunkManager` + `auto_tile_mask` + mining & `60Hz`/`10Hz` accumulators wired and tested.)
 
-#### [PENDING] CMD-005: MineEngineer Roadmap — Milestone 2 (GridEntity Physics & BFS Grid-Split)
+#### [DONE] CMD-005: MineEngineer Roadmap — Milestone 2 (GridEntity Physics & BFS Grid-Split)
 - **From**: User
 - **AssignedTo**: AI-2
 - **Priority**: LOW
-- **Files**: `src/physics/grid_entity.py`, `src/data/blocks.py`
+- **Files**: `src/physics/grid_entity.py`, `src/data/blocks.py`, `src/entities/ship.py`, `src/game.py`
 - **Command / Spec**: Modular `GridEntity` with `totalMass`, `centerOfMass`, `momentOfInertia`, thruster torque, gyro stabilization, 4 visual block states, and BFS Grid-Split into debris on `HP <= 0`.
-- **Done When**: Ship moves smoothly with `W/A/S/D`, builds blocks, and splits cleanly in unit tests.
+- **Done When**: Ship moves smoothly with `W/A/S/D`, builds blocks, and splits cleanly in unit tests. (Verified: `B` Build Mode places/grinds modular blocks on `Ship.module_grid`, 4 visual states & off-axis torque + BFS debris splitting verified in tests.)
 
 #### [PENDING] CMD-006: MineEngineer Roadmap — Milestone 3 (EVA Player 12x28, Tools, 10 Ores & Planets)
 - **From**: User
@@ -119,6 +119,13 @@ Other AIs (`AI-2`, `AI-3`) can add tasks or direct commands below using this for
 ---
 
 ## 5. Handoff Log
+
+- **2026-12-08 — `AI-1` (Antigravity)**:
+  - Completed **MineEngineer Milestone 2 (`CMD-005`)**:
+    - Added 16x16 block catalog (`hull`, `thruster`, `gyro`, `reactor`, `cockpit`) with 4 visual block states (`blueprint`, `frame`, `complete`, `damaged`) in `src/data/blocks.py`.
+    - Implemented `GridEntity` (`src/physics/grid_entity.py`) with exact `total_mass`, `center_of_mass`, `moment_of_inertia`, thruster torque `tau = r x F`, gyro dampeners, and 4-neighbor BFS flood-fill `split_disconnected()` spawning tumbling debris fragments (`v_new = v + w x r`).
+    - Wired modular `Ship.module_grid` + Space **Build Mode (`B`)** in `src/game.py`, `src/entities/ship.py`, and `src/ui/hud.py` (`1-4` select, Left-Click places adjacent module, Right-Click grinds & triggers live BFS debris split) while keeping `W/A/S/D` flight untouched.
+  - All 18 unit tests passing (`tests/test_game_logic.py`) + headless Build Mode smoke check OK. Remaining roadmap: `CMD-006`–`CMD-008`.
 
 - **2026-12-08 — `AI-1` (Antigravity)**:
   - Completed Quick-Win Batch 5 + **MineEngineer Milestone 1 (`CMD-004`)**:

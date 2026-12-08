@@ -25,6 +25,8 @@ from src.camera import Camera
 from src.world.space import Starfield
 from src.world.chunks import ChunkManager, VOID
 from src.world.spawner import spawn_sector_enemies
+from src.data.blocks import BLOCK_DEFS, BUILDABLE_ORDER, BlockInstance, render_block_sprite
+from src.physics.grid_entity import GridEntity
 from src.entities.ship import Ship
 from src.entities.enemy_ship import EnemyShip
 from src.systems.docking import DockingSystem
@@ -134,6 +136,9 @@ class Game:
         self.flare_warn_timer = 0.0
         self.flare_active_timer = 0.0
         self.mining_beam_target: tuple[float, float] | None = None
+        self.build_mode = False
+        self.build_selected_idx = 0
+        self.debris_grids: list[GridEntity] = []
         self.last_fps = 60.0
         self.toast_text: str | None = None
         self.toast_timer = 0.0
@@ -143,7 +148,9 @@ class Game:
 
     def _apply_ship_upgrades(self, ship: Ship) -> None:
         t_lvl = self.upgrades.get("thrust", 0)
-        ship.thrust_mult = ship.base_thrust_mult * (1.0 + 0.08 * t_lvl)
+        mod_t, mod_r = ship.get_module_bonuses()
+        ship.thrust_mult = ship.base_thrust_mult * (1.0 + 0.08 * t_lvl + mod_t)
+        ship.rot_mult = ship.base_rot_mult * (1.0 + mod_r)
         ship.speed_mult = ship.base_speed_mult * (1.0 + 0.05 * t_lvl)
 
     def _reset_run(self) -> None:
@@ -170,6 +177,8 @@ class Game:
         self.flare_warn_timer = 0.0
         self.flare_active_timer = 0.0
         self.mining_beam_target = None
+        self.build_mode = False
+        self.debris_grids = []
         self.toast_text = None
         self.toast_timer = 0.0
         self.space_camera.snap(start_x, start_y, WORLD_WIDTH, WORLD_HEIGHT)
@@ -210,6 +219,55 @@ class Game:
             return
         self.active_ship_idx = (self.active_ship_idx + 1) % len(self.owned_ships)
         self._show_toast(f"PILOTING {self.active_ship.name}", 1.6)
+
+    def _cursor_ship_cell(self) -> tuple[int, int]:
+        mx, my = pygame.mouse.get_pos()
+        wx, wy = self.space_camera.screen_to_world(mx / self.scale, my / self.scale)
+        dx = wx - self.active_ship.x
+        dy = wy - self.active_ship.y
+        rad = math.radians(self.active_ship.angle)
+        lx = dx * math.cos(rad) - dy * math.sin(rad)
+        ly = dx * math.sin(rad) + dy * math.cos(rad)
+        return int(round(lx / 8.0)), int(round(ly / 8.0))
+
+    def _handle_build_click(self, button: int) -> None:
+        ship = self.active_ship
+        gx, gy = self._cursor_ship_cell()
+        grid = ship.module_grid
+        rad = math.radians(ship.angle)
+        wx = ship.x + (gx * 8.0) * math.cos(rad) + (gy * 8.0) * math.sin(rad)
+        wy = ship.y - (gx * 8.0) * math.sin(rad) + (gy * 8.0) * math.cos(rad)
+
+        if button == 1:
+            block_id = BUILDABLE_ORDER[self.build_selected_idx]
+            bdef = BLOCK_DEFS[block_id]
+            if self.salvage < bdef.cost:
+                self._show_toast(f"NEED {bdef.cost} SLV!", 1.2)
+                return
+            if not grid.is_adjacent_to_existing(gx, gy):
+                self._show_toast("PLACE ADJACENT TO HULL!", 1.2)
+                return
+            self.salvage -= bdef.cost
+            grid.add_block(gx, gy, block_id, build_progress=1.0)
+            self._apply_ship_upgrades(ship)
+            self.sfx.play("dock")
+            self.space_particles.emit_burst(wx, wy, 10, [YELLOW, CYAN, ORANGE], speed_range=(25, 75), additive=True)
+        elif button == 3:
+            if (gx, gy) in ship.core_cells:
+                self._show_toast("CANNOT GRIND CORE BLOCK!", 1.2)
+                return
+            removed, frags = grid.remove_cell(gx, gy)
+            if removed is not None:
+                refund = max(2, removed.definition.cost // 2)
+                self.salvage += refund
+                self._apply_ship_upgrades(ship)
+                self.sfx.play("undock")
+                self.space_particles.emit_burst(wx, wy, 8, [ORANGE, RED], speed_range=(20, 65), additive=True)
+                if frags:
+                    for f in frags:
+                        f.omega += 0.9
+                    self.debris_grids.extend(frags)
+                    self._show_toast(f"GRID SPLIT! +{len(frags)} DEBRIS", 1.8)
 
     def _begin_enter_interior(self, target_ship: Ship | None = None) -> None:
         self.entering_interior = True
@@ -297,6 +355,13 @@ class Game:
                 nz = zooms[(zooms.index(self.hud.radar_zoom) + 1) % len(zooms)] if self.hud.radar_zoom in zooms else 1.0
                 self.hud.radar_zoom = nz
                 self._show_toast(f"RADAR ZOOM: {nz:g}x", 1.3)
+            elif key == pygame.K_b:
+                self.build_mode = not self.build_mode
+                self._show_toast("BUILD MODE: ON [1-4/LMB/RMB]" if self.build_mode else "BUILD MODE: OFF", 1.8)
+            elif self.build_mode and key in (pygame.K_1, pygame.K_2, pygame.K_3, pygame.K_4):
+                self.build_selected_idx = (key - pygame.K_1) % len(BUILDABLE_ORDER)
+                bdef = BLOCK_DEFS[BUILDABLE_ORDER[self.build_selected_idx]]
+                self._show_toast(f"BLOCK: {bdef.name.upper()} ({bdef.cost} SLV)", 1.3)
             elif key == pygame.K_f:
                 target = (
                     self.docking.docked_target
@@ -374,6 +439,13 @@ class Game:
                 nz = zooms[(zooms.index(self.hud.radar_zoom) + 1) % len(zooms)] if self.hud.radar_zoom in zooms else 1.0
                 self.hud.radar_zoom = nz
                 self._show_toast(f"RADAR ZOOM: {nz:g}x", 1.3)
+            elif key == pygame.K_b:
+                self.build_mode = not self.build_mode
+                self._show_toast("BUILD MODE: ON [1-4/LMB/RMB]" if self.build_mode else "BUILD MODE: OFF", 1.8)
+            elif self.build_mode and key in (pygame.K_1, pygame.K_2, pygame.K_3, pygame.K_4):
+                self.build_selected_idx = (key - pygame.K_1) % len(BUILDABLE_ORDER)
+                bdef = BLOCK_DEFS[BUILDABLE_ORDER[self.build_selected_idx]]
+                self._show_toast(f"BLOCK: {bdef.name.upper()} ({bdef.cost} SLV)", 1.3)
             elif key == pygame.K_m:
                 muted = self.sfx.toggle_mute()
                 self._show_toast("AUDIO: MUTED" if muted else "AUDIO: ON", 1.4)
@@ -544,6 +616,8 @@ class Game:
 
             self.starfield.update(dt)
             self.space_particles.update(dt)
+            for frag in self.debris_grids:
+                frag.step_physics(dt, dampeners=False)
             self.mining_beam_target = None
 
             # Asteroid mining laser (Left Mouse Button) + soft hull collisions
@@ -564,7 +638,7 @@ class Game:
                             self.space_camera.trigger_shake(1.8, 0.10)
                             self.space_particles.emit_burst(ast.x, ast.y, 6, [YELLOW, ORANGE], speed_range=(20, 60))
 
-                if pygame.mouse.get_pressed()[0] and pygame.mouse.get_focused():
+                if not self.build_mode and pygame.mouse.get_pressed()[0] and pygame.mouse.get_focused():
                     mx, my = pygame.mouse.get_pos()
                     wx, wy = self.space_camera.screen_to_world(mx / self.scale, my / self.scale)
                     target_ast = None
@@ -746,6 +820,28 @@ class Game:
                 s.draw(self.canvas, self.space_camera, is_active=is_act, show_interior=show_s_int)
 
             self.docking.draw(self.canvas, self.active_ship, self.space_camera, self.elapsed)
+            for frag in self.debris_grids:
+                frag.draw(self.canvas, self.space_camera)
+
+            if self.build_mode and self.state == GameState.SPACE and pygame.mouse.get_focused():
+                gx, gy = self._cursor_ship_cell()
+                block_id = BUILDABLE_ORDER[self.build_selected_idx]
+                bdef = BLOCK_DEFS[block_id]
+                valid = (
+                    self.active_ship.module_grid.is_adjacent_to_existing(gx, gy)
+                    and self.salvage >= bdef.cost
+                )
+                rad = math.radians(self.active_ship.angle)
+                wx = self.active_ship.x + (gx * 8.0) * math.cos(rad) + (gy * 8.0) * math.sin(rad)
+                wy = self.active_ship.y - (gx * 8.0) * math.sin(rad) + (gy * 8.0) * math.cos(rad)
+                gsx, gsy = self.space_camera.world_to_screen(wx, wy)
+                ghost = pygame.transform.scale(
+                    render_block_sprite(BlockInstance(block_id, gx, gy), is_blueprint=True, blueprint_valid=valid),
+                    (8, 8),
+                )
+                grot = pygame.transform.rotate(ghost, self.active_ship.angle)
+                self.canvas.blit(grot, grot.get_rect(center=(int(round(gsx)), int(round(gsy)))))
+
             if self.mining_beam_target is not None:
                 sx1, sy1 = self.space_camera.world_to_screen(self.active_ship.x, self.active_ship.y)
                 sx2, sy2 = self.space_camera.world_to_screen(*self.mining_beam_target)
@@ -786,6 +882,7 @@ class Game:
                     zoom=self.space_zoom,
                     solar_flare_warn=self.flare_warn_timer,
                     solar_flare_active=self.flare_active_timer,
+                    build_label=f"{BLOCK_DEFS[BUILDABLE_ORDER[self.build_selected_idx]].name.upper()} ({BLOCK_DEFS[BUILDABLE_ORDER[self.build_selected_idx]].cost})" if self.build_mode else None,
                 )
 
         elif self.state == GameState.INTERIOR or (
@@ -865,9 +962,11 @@ class Game:
                     self.running = False
                 elif event.type == pygame.KEYDOWN:
                     self._handle_keydown(event.key)
-                elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
-                    if self.state == GameState.BREACHING:
+                elif event.type == pygame.MOUSEBUTTONDOWN and event.button in (1, 3):
+                    if self.state == GameState.BREACHING and event.button == 1:
                         self._trigger_breach_cut()
+                    elif self.state == GameState.SPACE and self.build_mode:
+                        self._handle_build_click(event.button)
             if self.state != GameState.PAUSED:
                 self._phys_acc = min(self._phys_acc + dt, FIXED_DT * 4.0)
                 while self._phys_acc + 1e-9 >= FIXED_DT:
