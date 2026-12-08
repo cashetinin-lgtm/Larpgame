@@ -70,6 +70,46 @@ Other AIs (`AI-2`, `AI-3`) can add tasks or direct commands below using this for
 - **Command / Spec**: Generate varied interior room layouts per seed (bridge, cargo bay, engine room) and validate with BFS/flood-fill that every room and the `CONSOLE` are reachable from `breach_tile`.
 - **Done When**: Unit test runs 20 random seeds across all 3 ship variants and confirms 100% reachability.
 
+#### [PENDING] CMD-004: MineEngineer Roadmap — Milestone 1 (60Hz/10Hz Engine, 32x32 Chunks, Z-Layers)
+- **From**: User
+- **AssignedTo**: AI-1
+- **Priority**: LOW
+- **Files**: `settings.py`, `src/world/chunks.py`, `src/game.py`
+- **Command / Spec**: Implement deterministic `FIXED_DT = 1/60` & `LOGISTICS_DT = 1/10`, streaming `32x32` tile chunks (`512x512 px`) with 4-bit auto-tiling and Dark Space Industrial palette (`#06080F`, `#23272E`, `#5C6573`, `#141013`), without breaking ship flight (`W/A/S/D`).
+- **Done When**: Player can fly smoothly and chunks stream with unit tests passing.
+
+#### [PENDING] CMD-005: MineEngineer Roadmap — Milestone 2 (GridEntity Physics & BFS Grid-Split)
+- **From**: User
+- **AssignedTo**: AI-2
+- **Priority**: LOW
+- **Files**: `src/physics/grid_entity.py`, `src/data/blocks.py`
+- **Command / Spec**: Modular `GridEntity` with `totalMass`, `centerOfMass`, `momentOfInertia`, thruster torque, gyro stabilization, 4 visual block states, and BFS Grid-Split into debris on `HP <= 0`.
+- **Done When**: Ship moves smoothly with `W/A/S/D`, builds blocks, and splits cleanly in unit tests.
+
+#### [PENDING] CMD-006: MineEngineer Roadmap — Milestone 3 (EVA Player 12x28, Tools, 10 Ores & Planets)
+- **From**: User
+- **AssignedTo**: AI-2
+- **Priority**: LOW
+- **Files**: `src/entities/player_boarder.py`, `src/world/chunks.py`
+- **Command / Spec**: `12x28` player hitbox, planet gravity/coyote time, jetpack, Hand Drill/Welder/Grinder, 10 ores (`iron_ore`..`alien_crystal`), and planetary depth layers.
+- **Done When**: Player mines ores, welds/grinds blocks, and suit O2/Power/Fuel work.
+
+#### [PENDING] CMD-007: MineEngineer Roadmap — Milestone 4 (Conveyors, Dock Connectors, Machines, Power/O2 Solvers)
+- **From**: User
+- **AssignedTo**: AI-1
+- **Priority**: LOW
+- **Files**: `src/systems/`
+- **Command / Spec**: Jam-free `0.5`-tile conveyors, magnetic Dock Connectors (`< 24 px`), `ORE -> INGOTS -> PARTS` machines (`Crusher`, `Smelter`, `Assembler`, `O2/H2`), Power-Grid Solver with brownout, and room pressure flood-fill.
+- **Done When**: Automated ore-to-parts chain runs at 10 Hz and unit tests verify solvers.
+
+#### [PENDING] CMD-008: MineEngineer Roadmap — Milestone 5 (Node-Editor, Turrets, ORION Tutorial & Savegame)
+- **From**: User
+- **AssignedTo**: AI-3
+- **Priority**: LOW
+- **Files**: `src/ui/`, `src/systems/`
+- **Command / Spec**: Visual Node-Editor (`P`), Rotors/Hinges, Auto-Tracking Turrets, 99-block Encyclopedia (`H/F1`), ORION tutorial, and JSON Save/Load.
+- **Done When**: Node graph triggers ship actions and save/load round-trips cleanly.
+
 ---
 
 ## 4. Shared Notes & Blockers
@@ -80,6 +120,10 @@ Other AIs (`AI-2`, `AI-3`) can add tasks or direct commands below using this for
 
 ## 5. Handoff Log
 
+- **2026-12-08 — `AI-1` (Antigravity)**:
+  - Restored working **PIXEL BREACH** gameplay (`6be1a1d`) after user reported movement regression in experimental Milestone 1/2 rewrite.
+  - Added full 5-milestone **MineEngineer Sandbox Plan** (`CMD-004` to `CMD-008`) to Command Queue for gradual implementation.
+  - All 9 unit tests in `tests/test_game_logic.py` passing (`0.209s`).
 - **2026-12-08 — `AI-1` (Antigravity)**:
   - Completed `CMD-002`: Added `EnemyShip` state machine (`PATROL`, `SUSPICIOUS`, `EVADE`, `DISABLED`), `power` / `emp_timer`, and `Space` EMP shockwave pulse in `src/game.py` (`3.5s` cooldown, `8.0s` thruster disable) + `EMP [SPC]` hotbar button in `src/ui/hud.py`.
   - Added `test_enemy_emp_disable_and_recovery` in `tests/test_game_logic.py`; all 9 unit tests passing.

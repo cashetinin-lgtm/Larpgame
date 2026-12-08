@@ -1,56 +1,63 @@
-"""Configuration, Dark Space Industrial palette, and fixed-timestep constants."""
+"""Configuration and tuning constants for Pixel Space Docking."""
 
-# Native pixel-art display (16:9, integer nearest-neighbor scaling)
+# Display (internal low-res surface integer-scaled to window)
 INTERNAL_WIDTH = 640
 INTERNAL_HEIGHT = 360
-SCALE = 2  # 1280x720 (2x); 1920x1080 (3x); 2560x1440 (4x)
-WINDOW_TITLE = "MINEENGINEER // 2D Space Sandbox"
+SCALE = 2  # 1280x720 window
+WINDOW_TITLE = "PIXEL BREACH // Space Docking"
 FPS = 60
 
-# Deterministic fixed timesteps
-FIXED_DT = 1.0 / 60.0       # 60 Hz physics, thrust, collisions, player
-LOGISTICS_DT = 1.0 / 10.0   # 10 Hz conveyors, machines, power/O2 solvers, nodes
+# World dimensions (space mode)
+WORLD_WIDTH = 3600
+WORLD_HEIGHT = 2400
+STAR_COUNT = 360
 
-# World & Grid metrics
-TILE_SIZE = 16              # 16x16 px = 1.0 meter
-CHUNK_SIZE = 32             # 32x32 tiles = 512x512 px per chunk
-WORLD_WIDTH = 4096
-WORLD_HEIGHT = 4096
-STAR_COUNT = 340
+# Interior tile size
+TILE_SIZE = 16
 
-# Dark Space Industrial Palette (Section 2.2)
-OUTLINE_DARK = (20, 16, 19)        # #141013
-SPACE_BLACK = (6, 8, 15)           # #06080F
-SPACE_NAVY = (13, 19, 33)          # #0D1321
-SPACE_BLUE = (29, 45, 68)          # #1D2D44
-
-STEEL_DARK = (43, 48, 58)          # #2B303A
-STEEL_MID = (74, 82, 96)           # #4A5260
-STEEL_LIGHT = (124, 133, 148)      # #7C8594
-STEEL_BRIGHT = (184, 192, 204)     # #B8C0CC
-
-WARN_ORANGE = (224, 159, 62)       # #E09F3E
-ALARM_RED = (214, 64, 69)          # #D64045
-POWER_BLUE = (58, 134, 255)        # #3A86FF
-O2_CYAN = (76, 201, 240)           # #4CC9F0
-URANIUM_GREEN = (56, 176, 0)       # #38B000
-
-GHOST_VALID = (64, 192, 87)        # #40C057
-GHOST_INVALID = (250, 82, 82)      # #FA5252
-
-UI_BG = (35, 39, 46)               # #23272E
-UI_BORDER_INNER = (92, 101, 115)   # #5C6573
-UI_BORDER_OUTER = OUTLINE_DARK     # #141013
-
-# Legacy color aliases for compatibility
-BG_COLOR = SPACE_BLACK
+# Colors (pixel-art palette)
+BG_COLOR = (8, 10, 18)
 WHITE = (240, 244, 255)
-GRAY = STEEL_LIGHT
-DARK_GRAY = STEEL_DARK
-CYAN = O2_CYAN
-BLUE = POWER_BLUE
-RED = ALARM_RED
-ORANGE = WARN_ORANGE
+GRAY = (120, 130, 150)
+DARK_GRAY = (45, 52, 70)
+CYAN = (80, 220, 245)
+BLUE = (65, 140, 255)
+RED = (235, 75, 85)
+ORANGE = (245, 155, 65)
 YELLOW = (250, 220, 90)
-GREEN = URANIUM_GREEN
+GREEN = (85, 220, 125)
 PURPLE = (165, 95, 235)
+
+# Ship physics
+PLAYER_THRUST = 210.0
+PLAYER_REVERSE_THRUST = 110.0
+PLAYER_ROT_SPEED = 200.0  # degrees per second
+PLAYER_MAX_SPEED = 185.0
+SHIP_DAMPING = 0.985  # per-frame velocity damping at 60 FPS
+
+# Enemy ship AI
+ENEMY_SHIP_COUNT = 5
+ENEMY_PATROL_SPEED = 70.0
+ENEMY_THRUST = 115.0
+ENEMY_ROT_SPEED = 95.0
+ENEMY_SEPARATION_RADIUS = 280.0
+
+# Docking & Breaching
+DOCK_RANGE_EXTRA = 28.0
+DOCK_MAX_REL_SPEED = 55.0
+DOCK_MAX_ANGLE_DIFF = 25.0
+BREACH_CUTS_REQUIRED = 3
+
+# Interior combat
+BOARDER_SPEED = 88.0
+BOARDER_MAX_HP = 100
+BOARDER_SHOOT_COOLDOWN = 0.22
+BULLET_SPEED = 240.0
+BULLET_DAMAGE = 25
+
+SOLDIER_SPEED = 48.0
+SOLDIER_MAX_HP = 50
+SOLDIER_SHOOT_COOLDOWN = 1.15
+SOLDIER_BULLET_SPEED = 155.0
+SOLDIER_DAMAGE = 15
+SOLDIER_AGGRO_RANGE = 170.0
