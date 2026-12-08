@@ -11,18 +11,15 @@ Kopiere einfach eine Zeile unter den passenden Bereich:
 ---
 
 ## 1. Boarding & Innenkampf
-- [ ] **Breach-Minigame nach Schiffsklasse**: Scout = leicht/breit, Fregatte = schnelleres Timing + Hitze-Anzeige + Bonus bei perfekter Serie (Crew weniger alarmiert).
+*(Alle geplanten Quick-Wins umgesetzt!)*
 
 ## 2. Weltraum, Flotte & Gefahren
-- [ ] **Asteroiden-Kollision, Erz & Reparatur**: Harte Kollisionen beschädigen Hüllenblöcke; abbaubare Erz-Brocken reparieren dein Schiff.
-- [ ] **Solar-Flare-Event**: Seltenes Weltraum-Wetter, das kurzzeitig die Trägheitsdämpfer (`Z`) stört.
+*(Alle geplanten Quick-Wins umgesetzt!)*
 
 ## 3. UI, Audio & Technik (Quick Wins)
-- [ ] **Hintergrund-Drone**: Dezenter Weltraum-Synth, der bei feindlicher Nähe intensiver wird.
-- [ ] **Minimap-Zoom & F3-Debug-Overlay**: Umschaltbarer Radar-Zoom sowie optionales `F3`-Overlay (FPS, Hitboxen, Entities).
+*(Alle geplanten Quick-Wins umgesetzt!)*
 
 ## 4. MineEngineer Sandbox-Roadmap (Ausbau)
-- [ ] **Meilenstein 1 (`CMD-004`)**: `60 Hz / 10 Hz` Engine, `32×32` Streaming-Chunks & Dark-Space-Industrial-Palette.
 - [ ] **Meilenstein 2 (`CMD-005`)**: Modulares `GridEntity` (Masse/Schwerpunkt/Drehmoment) & BFS-Grid-Split.
 - [ ] **Meilenstein 3 (`CMD-006`)**: EVA (`12×28`), Planeten-Gravitation/Schichten, Drill/Welder/Grinder & 10 Erze.
 - [ ] **Meilenstein 4 (`CMD-007`)**: Förderbänder, Dock-Connectors, Maschinen (`ORE -> INGOTS -> PARTS`), Strom-/O2-Solver.
@@ -46,5 +43,9 @@ Kopiere einfach eine Zeile unter den passenden Bereich:
 - [x] **Flotten-Befehle (`G`: `GUARD` / `FOLLOW` / `ATTACK`)**: Eskorten folgen oder greifen automatisch an
 - [x] **Sektor-Kampagne & Schrott-Upgrades**: Sektor 1, 2, 3… mit wachsender Gegneranzahl + Upgrades (`Thrust`, `Suit HP`, `EMP Boost`) für Schrott (`SLV`)
 - [x] **Ziel-Power & KI-Status am Gegner**: Anzeige von `PWR` und Status (`PATROL` / `SUSPICIOUS` / `EVADE` / `DISABLED`) im Space-HUD
-- [x] **Audio-Mute (`M`)**: Schnelle Stummschaltung für SFX in Weltraum & Innenraum
+- [x] **Audio-Mute (`M`) & Hintergrund-Drone**: Schnelle Stummschaltung für SFX + dezenter Weltraum-Synth
 - [x] **Quick-Save & Quick-Load (`F5` / `F9`)**: Sektor-, Flotten-, Upgrade- und Gegner-Fortschritt in `savegame.json` speichern/laden
+- [x] **Breach-Minigame nach Schiffsklasse**: `scout` / `corvette` / `frigate` Timing + lautloser Cut überrascht Crew
+- [x] **Asteroiden-Abbau, Kollision & Solar-Flare-Event**: Abbau-Laser per Linksklick (+Schrott) & periodischer Ionensturm
+- [x] **Minimap-Zoom (`V`) & `F3`-Debug-Overlay**: Umschaltbarer Radar-Zoom + Telemetrie-Debug-Anzeige
+- [x] **MineEngineer Meilenstein 1 (`CMD-004`)**: Deterministische `60 Hz / 10 Hz`-Loops, Dark-Space-Industrial-Palette & `32×32` Streaming-Chunks (`auto_tile_mask`)

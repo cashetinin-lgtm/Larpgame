@@ -12,8 +12,23 @@ WORLD_WIDTH = 3600
 WORLD_HEIGHT = 2400
 STAR_COUNT = 360
 
-# Interior tile size
+# Interior tile size & MineEngineer chunk/timestep constants
 TILE_SIZE = 16
+CHUNK_SIZE = 32
+CHUNK_PX = CHUNK_SIZE * TILE_SIZE  # 512 px per chunk
+FIXED_DT = 1.0 / 60.0
+LOGISTICS_DT = 1.0 / 10.0
+
+# Dark Space Industrial palette (MineEngineer spec)
+PALETTE_OUTLINE = (20, 16, 19)       # #141013
+PALETTE_DEEP_SPACE = (6, 8, 15)      # #06080F
+PALETTE_STEEL_DARK = (43, 48, 58)    # #2B303A
+PALETTE_STEEL = (74, 82, 96)         # #4A5260
+PALETTE_STEEL_LIGHT = (124, 133, 148) # #7C8594
+PALETTE_UI_FILL = (35, 39, 46)       # #23272E
+PALETTE_UI_INNER = (92, 101, 115)    # #5C6573
+PALETTE_WARN_ORANGE = (224, 159, 62) # #E09F3E
+PALETTE_URANIUM = (56, 176, 0)       # #38B000
 
 # Colors (pixel-art palette)
 BG_COLOR = (8, 10, 18)

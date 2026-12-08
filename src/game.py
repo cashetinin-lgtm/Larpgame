@@ -12,6 +12,8 @@ from settings import (
     BG_COLOR,
     WORLD_WIDTH,
     WORLD_HEIGHT,
+    FIXED_DT,
+    LOGISTICS_DT,
     CYAN,
     GREEN,
     RED,
@@ -21,6 +23,7 @@ from settings import (
 from src.states import GameState
 from src.camera import Camera
 from src.world.space import Starfield
+from src.world.chunks import ChunkManager, VOID
 from src.world.spawner import spawn_sector_enemies
 from src.entities.ship import Ship
 from src.entities.enemy_ship import EnemyShip
@@ -100,9 +103,13 @@ class Game:
         self.hud = HUD()
         self.sfx = SoundBank()
         self.starfield = Starfield()
+        self.chunk_manager = ChunkManager(seed=1337)
         self.space_camera = Camera()
         self.docking = DockingSystem()
         self.space_particles = SpaceParticleSystem()
+        self._phys_acc = 0.0
+        self._logi_acc = 0.0
+        self.logistics_ticks = 0
 
         self.state = GameState.TITLE
         self.paused_from: GameState | None = None
@@ -166,6 +173,9 @@ class Game:
         self.toast_text = None
         self.toast_timer = 0.0
         self.space_camera.snap(start_x, start_y, WORLD_WIDTH, WORLD_HEIGHT)
+        self.chunk_manager.stream_around(start_x, start_y, radius_chunks=1)
+        self._phys_acc = 0.0
+        self._logi_acc = 0.0
 
     def _advance_sector(self) -> None:
         self.sector += 1
@@ -428,6 +438,11 @@ class Game:
         if hits > 0:
             self._show_toast(f"EMP HIT! {hits} SHIP(S) DISABLED ({emp_dur:.0f}s)", 2.0)
 
+    def _update_logistics(self, dt: float) -> None:
+        """Deterministic 10 Hz logistics & chunk-streaming tick (MineEngineer spec)."""
+        self.logistics_ticks += 1
+        self.chunk_manager.stream_around(self.active_ship.x, self.active_ship.y, radius_chunks=1)
+
     def _trigger_breach_cut(self) -> None:
         if self.breach_minigame is None:
             return
@@ -465,6 +480,10 @@ class Game:
 
     def _update(self, dt: float) -> None:
         self.elapsed += dt
+        self._logi_acc += dt
+        while self._logi_acc + 1e-9 >= LOGISTICS_DT:
+            self._logi_acc = max(0.0, self._logi_acc - LOGISTICS_DT)
+            self._update_logistics(LOGISTICS_DT)
         if self.emp_cooldown > 0.0:
             self.emp_cooldown = max(0.0, self.emp_cooldown - dt)
         if self.emp_wave_timer > 0.0:
@@ -582,6 +601,18 @@ class Game:
                             )
                             self._show_toast(f"ASTEROID MINED +{target_ast.ore_yield} SLV", 1.8)
                             self.starfield.respawn_asteroid(target_ast, self.active_ship.x, self.active_ship.y)
+                    elif self.chunk_manager.tile_at_world(wx, wy) != VOID:
+                        d_tile = math.hypot(wx - self.active_ship.x, wy - self.active_ship.y)
+                        if d_tile <= 125.0:
+                            self.mining_beam_target = (wx, wy)
+                            slv = self.chunk_manager.mine_tile_at(wx, wy, 42.0 * dt)
+                            if slv > 0:
+                                self.salvage += slv
+                                self.sfx.play("capture")
+                                self.space_particles.emit_burst(
+                                    wx, wy, 10, [YELLOW, CYAN, ORANGE], speed_range=(25, 75), additive=True
+                                )
+                                self._show_toast(f"ORE MINED +{slv} SLV", 1.5)
 
                 # Solar flare periodic event (subtle zero-G ion interference)
                 if self.flare_active_timer > 0.0:
@@ -696,6 +727,7 @@ class Game:
             self.state == GameState.PAUSED and self.paused_from == GameState.SPACE
         ):
             self.starfield.draw(self.canvas, self.space_camera.x, self.space_camera.y)
+            self.chunk_manager.draw(self.canvas, self.space_camera)
             for asteroid in self.starfield.asteroids:
                 asteroid.draw(self.canvas, self.space_camera)
 
@@ -789,6 +821,7 @@ class Game:
             )
         elif self.state == GameState.GAME_OVER:
             self.starfield.draw(self.canvas, self.space_camera.x, self.space_camera.y)
+            self.chunk_manager.draw(self.canvas, self.space_camera)
             for asteroid in self.starfield.asteroids:
                 asteroid.draw(self.canvas, self.space_camera)
             self.hud.draw_center_screen(
@@ -800,6 +833,7 @@ class Game:
             )
         elif self.state == GameState.VICTORY:
             self.starfield.draw(self.canvas, self.space_camera.x, self.space_camera.y)
+            self.chunk_manager.draw(self.canvas, self.space_camera)
             for asteroid in self.starfield.asteroids:
                 asteroid.draw(self.canvas, self.space_camera)
             t_lvl = self.upgrades["thrust"]
@@ -835,7 +869,10 @@ class Game:
                     if self.state == GameState.BREACHING:
                         self._trigger_breach_cut()
             if self.state != GameState.PAUSED:
-                self._update(dt)
+                self._phys_acc = min(self._phys_acc + dt, FIXED_DT * 4.0)
+                while self._phys_acc + 1e-9 >= FIXED_DT:
+                    self._phys_acc = max(0.0, self._phys_acc - FIXED_DT)
+                    self._update(FIXED_DT)
             self._draw()
 
         pygame.quit()

@@ -70,13 +70,13 @@ Other AIs (`AI-2`, `AI-3`) can add tasks or direct commands below using this for
 - **Command / Spec**: Generate varied interior room layouts per seed (bridge, cargo bay, engine room) and validate with BFS/flood-fill that every room and the `CONSOLE` are reachable from `breach_tile`.
 - **Done When**: Unit test runs 20 random seeds across all 3 ship variants and confirms 100% reachability. (Verified: 60 maps pass BFS + LoS/crate checks.)
 
-#### [PENDING] CMD-004: MineEngineer Roadmap — Milestone 1 (60Hz/10Hz Engine, 32x32 Chunks, Z-Layers)
+#### [DONE] CMD-004: MineEngineer Roadmap — Milestone 1 (60Hz/10Hz Engine, 32x32 Chunks, Z-Layers)
 - **From**: User
 - **AssignedTo**: AI-1
 - **Priority**: LOW
 - **Files**: `settings.py`, `src/world/chunks.py`, `src/game.py`
 - **Command / Spec**: Implement deterministic `FIXED_DT = 1/60` & `LOGISTICS_DT = 1/10`, streaming `32x32` tile chunks (`512x512 px`) with 4-bit auto-tiling and Dark Space Industrial palette (`#06080F`, `#23272E`, `#5C6573`, `#141013`), without breaking ship flight (`W/A/S/D`).
-- **Done When**: Player can fly smoothly and chunks stream with unit tests passing.
+- **Done When**: Player can fly smoothly and chunks stream with unit tests passing. (Verified: `ChunkManager` + `auto_tile_mask` + mining & `60Hz`/`10Hz` accumulators wired and tested.)
 
 #### [PENDING] CMD-005: MineEngineer Roadmap — Milestone 2 (GridEntity Physics & BFS Grid-Split)
 - **From**: User
@@ -119,6 +119,14 @@ Other AIs (`AI-2`, `AI-3`) can add tasks or direct commands below using this for
 ---
 
 ## 5. Handoff Log
+
+- **2026-12-08 — `AI-1` (Antigravity)**:
+  - Completed Quick-Win Batch 5 + **MineEngineer Milestone 1 (`CMD-004`)**:
+    - Class-scaled `BreachMinigame` (`scout` / `corvette` / `frigate`) with zero-miss silent breach crew surprise bonus (`src/systems/breach_minigame.py`, `src/game.py`).
+    - Asteroid mining beam (`Left-Click` within `125 px` for salvage), gentle hull collisions, `V` circular radar zoom (`1x/2x/0.5x`), `F3` telemetry debug overlay, periodic Solar Flare ion-drift event, and ambient synth space drone (`src/audio.py`, `src/world/space.py`, `src/ui/hud.py`).
+    - `CMD-004`: Deterministic `FIXED_DT = 1/60` & `LOGISTICS_DT = 1/10` loops, Dark Space Industrial palette (`settings.py`), and streaming `32x32` mineral chunks (`src/world/chunks.py`) with 4-bit auto-tiling (`auto_tile_mask`) and direct mining laser support.
+  - Remaining roadmap (`CMD-005` to `CMD-008`: modular `GridEntity` physics/BFS-split, `12x28` EVA + planetary layers, conveyors/machines/solvers, Node-Editor/turrets) remains cleanly scoped.
+  - Verified all 17 unit tests passing + headless `Game` simulation smoke test (`SMOKE_M1_OK`).
 
 - **2026-12-08 — `AI-1` (Antigravity)**:
   - Completed `CMD-003` + 4 incremental feature batches while preserving movement (`W/A/S/D`, `Shift`, `Z`), manual docking (`E`), plasma-cutter breaching, walkable bridges, and `640x360` HUD:

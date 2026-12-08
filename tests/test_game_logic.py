@@ -21,6 +21,7 @@ from src.entities.enemy_soldier import EnemySoldier
 from src.systems.combat import CombatSystem
 from src.audio import SoundBank
 from src.world.space import Starfield
+from src.world.chunks import ChunkManager, Chunk, auto_tile_mask, VOID, IRON_ORE, STONE
 from src.world.spawner import spawn_sector_enemies
 from src.systems.save_load import save_run, load_run
 from src.game import _resolve_ship_collision
@@ -317,6 +318,25 @@ class TestPixelBreach(unittest.TestCase):
         self.assertTrue(ast.take_damage(ast.max_hp))
         sf.respawn_asteroid(ast, 1000.0, 1000.0)
         self.assertEqual(ast.hp, ast.max_hp)
+
+    def test_streaming_chunks_autotile_and_mining(self) -> None:
+        cm = ChunkManager(seed=1337)
+        active = cm.stream_around(1800.0, 1200.0, radius_chunks=1)
+        self.assertGreaterEqual(active, 4)
+
+        chunk = cm.get_chunk(0, 0)
+        chunk.grid[5][5] = IRON_ORE
+        chunk.grid[4][5] = STONE  # North = 1
+        chunk.grid[5][6] = STONE  # East = 2
+        chunk.grid[6][5] = VOID
+        chunk.grid[5][4] = VOID
+        self.assertEqual(auto_tile_mask(chunk.grid, 5, 5), 3)
+        surf = chunk.render()
+        self.assertEqual(surf.get_size(), (512, 512))
+
+        yielded = cm.mine_tile_at(5 * 16 + 8, 5 * 16 + 8, 999.0)
+        self.assertGreater(yielded, 0)
+        self.assertEqual(cm.tile_at_world(5 * 16 + 8, 5 * 16 + 8), VOID)
 
 
 if __name__ == "__main__":
