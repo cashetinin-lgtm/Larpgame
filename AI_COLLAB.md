@@ -118,13 +118,13 @@ Other AIs (`AI-2`, `AI-3`) can add tasks or direct commands below using this for
 - **Command / Spec**: Make `Ship.module_grid` the single source of truth for interiors. Add `wall`, `floor`, `door`, `window`, `console` blocks. `PlayerBoarder` walks on `floor` blocks of a player-built ship. Procedural map generator only fills `module_grid` for enemy ships.
 - **Done When**: Player builds a room with a door in Build Mode, stands up with `F`, and walks inside it. Tests pass. (Verified: `InteriorMap.fill_module_grid`/`from_module_grid` + `Ship.sync_interior_from_grid` + Build Mode `1-8` incl. wall-to-door/window conversion verified in `test_unified_grid_built_room_is_walkable`.)
 
-#### [PENDING] CMD-010: Components, Welder/Grinder & Cargo Inventory
+#### [DONE] CMD-010: Components, Welder/Grinder & Cargo Inventory
 - **From**: User
 - **AssignedTo**: AI-2
 - **Priority**: HIGH
-- **Files**: `src/data/blocks.py`, `src/systems/`, `src/entities/player_boarder.py`
+- **Files**: `src/data/blocks.py`, `src/systems/inventory.py`, `src/physics/grid_entity.py`, `src/entities/ship.py`, `src/game.py`
 - **Command / Spec**: Each `BlockDef` lists required components. Welding consumes them from inventory, grinding returns them. Cargo has mass and adds to `total_mass` in `GridEntity`.
-- **Done When**: Block cannot be completed without parts; heavier cargo measurably lowers acceleration in a unit test.
+- **Done When**: Block cannot be completed without parts; heavier cargo measurably lowers acceleration in a unit test. (Verified: `weld_block` stalls on `"missing_parts"`, consumes `steel_plate/motor/computer/glass_pane/reactor_comp`, `grind_block` refunds them, and heavy cargo measurably reduces `GridEntity` & `Ship` acceleration.)
 
 #### [PENDING] CMD-011: Pressure Solver & Hull Breach Venting
 - **From**: User
@@ -161,12 +161,22 @@ Other AIs (`AI-2`, `AI-3`) can add tasks or direct commands below using this for
 ---
 
 ## 4. Shared Notes & Blockers
-- Python venv is at `H:\Ai\.venv\Scripts\python.exe`.
-- GitHub remote: `https://github.com/cashetinin-lgtm/pixel-breach`.
+- Python venv is at `H:\Ai\.venv\Scripts\python.exe` (Python 3.10+ is enough; no 3.12-only syntax is used).
+- GitHub remote: `https://github.com/cashetinin-lgtm/pixel-breach` (moved to `cashetinin-lgtm/Larpgame`).
+- `savegame.json` (written by `F5`) is git-ignored; do not commit it.
+- Large new logic belongs in `src/systems/`, not in `src/game.py` (already ~1000 lines).
 
 ---
 
 ## 5. Handoff Log
+
+- **2026-12-09 — `AI-1` (Antigravity)**:
+  - Adopted Claude's Turn 6 updates (`main.py`, `settings.py`, `.gitignore`, `Play Pixel Breach.bat`, full `README.md`, and `AI_COLLAB.md` Section 4 notes) from the shared Claude session.
+  - Completed **CMD-010: Components, Welder/Grinder & Cargo Inventory**:
+    - Added component recipes & `cargo` block (`1-9` in Build Mode) in `src/data/blocks.py`, plus `src/systems/inventory.py` (`ComponentInventory`, `weld_block`, `grind_block`).
+    - Placing a block in Build Mode (`B`) creates an open wireframe frame; holding/clicking LMB welds it using parts from `Ship.cargo` (stalls if missing parts); RMB grinds it back into parts; asteroid/ore mining yields extra parts.
+    - Synced `cargo.total_mass()` into `GridEntity.total_mass` (`set_cargo_mass`) and `Ship.refresh_mass_and_bonuses()` so heavier cargo lowers acceleration, and persisted `cargo` + `custom_blocks` in `src/systems/save_load.py`.
+  - Next open high-priority tasks: `CMD-011` (Pressure Solver & Venting), `CMD-006` (EVA 12x28 & Planets).
 
 - **2026-12-09 — `AI-1` (Antigravity)**:
   - Merged `CMD-009`–`CMD-014` & Section 5 (`IDEEN.md`) from uploaded `files.zip` (`ideen.patch`) and implemented **CMD-009: Unified Grid — Built Ships Are Walkable**:

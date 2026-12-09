@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 from src.entities.ship import Ship
 from src.entities.enemy_ship import EnemyShip
+from src.systems.inventory import ComponentInventory
 
 DEFAULT_SAVE_PATH = Path("savegame.json")
 
@@ -23,6 +24,19 @@ def _serialize_ship(ship: Ship) -> dict:
         "interior_seed": int(ship.interior_seed),
         "fleet_mode": getattr(ship, "fleet_mode", "GUARD"),
         "inertial_dampeners": bool(ship.inertial_dampeners),
+        "cargo": ship.cargo.to_dict(),
+        "custom_blocks": [
+            {
+                "gx": gx,
+                "gy": gy,
+                "block_id": b.block_id,
+                "hp": b.hp,
+                "build_progress": round(b.build_progress, 3),
+                "welded_parts": dict(b.welded_parts),
+            }
+            for (gx, gy), b in ship.module_grid.cells.items()
+            if (gx, gy) not in ship.core_cells or b.build_progress < 1.0
+        ],
     }
     if isinstance(ship, EnemyShip):
         data["is_enemy_cls"] = True
@@ -58,6 +72,19 @@ def _deserialize_ship(data: dict) -> Ship:
     ship.angle = float(data.get("angle", 0.0))
     ship.fleet_mode = str(data.get("fleet_mode", "GUARD"))
     ship.inertial_dampeners = bool(data.get("inertial_dampeners", True))
+    if data.get("cargo") is not None:
+        ship.cargo = ComponentInventory.from_dict(data.get("cargo"))
+    for cb in data.get("custom_blocks", []):
+        blk = ship.module_grid.add_block(
+            int(cb["gx"]),
+            int(cb["gy"]),
+            str(cb["block_id"]),
+            build_progress=float(cb.get("build_progress", 1.0)),
+        )
+        blk.hp = int(cb.get("hp", blk.hp))
+        blk.welded_parts = {str(k): int(v) for k, v in cb.get("welded_parts", {}).items()}
+    if data.get("custom_blocks"):
+        ship.sync_interior_from_grid()
     if data.get("breached"):
         ship.mark_breached()
     if data.get("captured"):

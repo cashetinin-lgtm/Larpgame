@@ -25,6 +25,7 @@ from src.world.chunks import ChunkManager, Chunk, auto_tile_mask, VOID, IRON_ORE
 from src.world.spawner import spawn_sector_enemies
 from src.data.blocks import BlockInstance, render_block_sprite
 from src.physics.grid_entity import GridEntity
+from src.systems.inventory import ComponentInventory, weld_block, grind_block
 from src.systems.save_load import save_run, load_run
 from src.game import _resolve_ship_collision
 
@@ -420,6 +421,55 @@ class TestPixelBreach(unittest.TestCase):
         self.assertFalse(session.deck.collides_rect(door_rect))
         self.assertFalse(session.deck.collides_rect(room_rect))
         self.assertTrue(session.deck.collides_rect(win_rect))
+
+    def test_components_welding_grinding_and_cargo_mass(self) -> None:
+        # 1. Thruster cannot be completed without required parts
+        empty_inv = ComponentInventory({"steel_plate": 1})
+        frame = BlockInstance("thruster", 2, 0, hp=65, build_progress=0.05)
+        status, missing = weld_block(frame, empty_inv, 2.5)
+        self.assertEqual(status, "missing_parts")
+        self.assertIsNotNone(missing)
+        self.assertLess(frame.build_progress, 1.0)
+
+        # 2. Full parts allow welding to 100%, consuming parts; grinding returns them
+        full_inv = ComponentInventory({"steel_plate": 3, "motor": 2, "computer": 1})
+        frame2 = BlockInstance("thruster", 2, 0, hp=65, build_progress=0.05)
+        for _ in range(4):
+            st, _ = weld_block(frame2, full_inv, 0.5)
+        self.assertEqual(st, "complete")
+        self.assertEqual(frame2.build_progress, 1.0)
+        self.assertEqual(full_inv.count("steel_plate"), 0)
+        self.assertEqual(full_inv.count("motor"), 0)
+        self.assertEqual(full_inv.count("computer"), 0)
+
+        returned = grind_block(frame2, full_inv)
+        self.assertEqual(returned["steel_plate"], 3)
+        self.assertEqual(full_inv.count("steel_plate"), 3)
+        self.assertEqual(full_inv.count("motor"), 2)
+        self.assertEqual(full_inv.count("computer"), 1)
+
+        # 3. Heavy cargo measurably lowers linear acceleration in GridEntity and Ship
+        g_light = GridEntity(500.0, 500.0)
+        g_light.add_block(0, 0, "cockpit")
+        g_light.add_block(-1, 0, "thruster")
+        g_light.set_cargo_mass(0.0)
+        g_light.step_physics(0.5, thrust_cmd=1.0, rot_cmd=0.0, dampeners=False)
+
+        g_heavy = GridEntity(500.0, 500.0)
+        g_heavy.add_block(0, 0, "cockpit")
+        g_heavy.add_block(-1, 0, "thruster")
+        g_heavy.set_cargo_mass(400.0)
+        g_heavy.step_physics(0.5, thrust_cmd=1.0, rot_cmd=0.0, dampeners=False)
+
+        self.assertGreater(g_heavy.total_mass, g_light.total_mass)
+        self.assertLess(g_heavy.vx, g_light.vx)
+
+        ship = Ship("CARGO-TEST", 300, 300, variant="corvette")
+        ship.refresh_mass_and_bonuses()
+        light_thrust = ship.thrust_mult
+        ship.cargo.add("reactor_comp", 100)
+        ship.refresh_mass_and_bonuses()
+        self.assertLess(ship.thrust_mult, light_thrust)
 
 
 if __name__ == "__main__":

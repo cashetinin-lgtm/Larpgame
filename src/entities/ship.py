@@ -7,6 +7,7 @@ from settings import TILE_SIZE, WORLD_WIDTH, WORLD_HEIGHT, PLAYER_THRUST, PLAYER
 from src.interior.map import InteriorMap
 from src.data.blocks import render_block_sprite
 from src.physics.grid_entity import GridEntity
+from src.systems.inventory import ComponentInventory
 
 
 def make_ship_sprite(hull_color: tuple[int, int, int], accent_color: tuple[int, int, int], variant: str = "corvette") -> pygame.Surface:
@@ -108,9 +109,20 @@ class Ship:
             for sx, sy in base_map.enemy_spawns
         ]
         self.core_cells = set(self.module_grid.cells.keys())
+        self.cargo = ComponentInventory.starter() if faction == "player" else ComponentInventory()
+        self.module_grid.set_cargo_mass(self.cargo.total_mass())
         self.interior_map = base_map
         self._rebuild_sprite()
         self.radius = max(self.base_sprite.get_width(), self.base_sprite.get_height()) * 0.42
+
+    def refresh_mass_and_bonuses(self, thrust_upgrade: int = 0) -> None:
+        """Sync cargo inventory mass into GridEntity and recalculate thrust/rot agility."""
+        self.module_grid.set_cargo_mass(self.cargo.total_mass())
+        mod_t, mod_r = self.get_module_bonuses()
+        cargo_penalty = 1.0 / (1.0 + self.cargo.total_mass() / 350.0)
+        self.thrust_mult = self.base_thrust_mult * (1.0 + 0.08 * thrust_upgrade + mod_t) * cargo_penalty
+        self.rot_mult = self.base_rot_mult * (1.0 + mod_r) * (0.6 + 0.4 * cargo_penalty)
+        self.speed_mult = self.base_speed_mult * (1.0 + 0.05 * thrust_upgrade) * (0.7 + 0.3 * cargo_penalty)
 
     def sync_interior_from_grid(self) -> InteriorMap:
         """Rebuild InteriorMap & exterior sprites directly from module_grid (single source of truth)."""
@@ -398,9 +410,11 @@ class Ship:
         rect = rotated.get_rect(center=(sx, sy))
         surface.blit(rotated, rect)
 
-        # Render non-structural equipment badges added beyond the core hull
+        # Render unfinished construction frames & added equipment badges beyond the core hull
         for (gx, gy), b in self.module_grid.cells.items():
-            if (gx, gy) in self.core_cells or b.block_id not in ("thruster", "gyro", "reactor"):
+            is_frame = b.build_progress < 1.0
+            is_badge = (gx, gy) not in self.core_cells and b.block_id in ("thruster", "gyro", "reactor", "cargo")
+            if not is_frame and not is_badge:
                 continue
             bx, by = self.grid_cell_to_world(gx, gy)
             bsx, bsy = camera.world_to_screen(bx, by)

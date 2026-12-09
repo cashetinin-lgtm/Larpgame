@@ -29,6 +29,7 @@ class GridEntity:
         self.is_static = is_static
 
         self.cells: dict[tuple[int, int], BlockInstance] = {}
+        self.cargo_mass: float = 0.0
         self.total_mass: float = 1.0
         self.com_gx: float = 0.0
         self.com_gy: float = 0.0
@@ -72,9 +73,13 @@ class GridEntity:
                 return True
         return False
 
+    def set_cargo_mass(self, mass: float) -> None:
+        self.cargo_mass = max(0.0, float(mass))
+        self.recompute_mass_properties()
+
     def recompute_mass_properties(self) -> None:
         if not self.cells:
-            self.total_mass = 1.0
+            self.total_mass = max(1.0, self.cargo_mass)
             self.com_gx = 0.0
             self.com_gy = 0.0
             self.moment_of_inertia = 100.0
@@ -82,15 +87,21 @@ class GridEntity:
             self.total_gyro = 0.0
             return
 
-        mass_sum = 0.0
+        mass_sum = self.cargo_mass
         wx_sum = 0.0
         wy_sum = 0.0
         thrust_sum = 0.0
         gyro_sum = 0.0
 
+        cargo_cells = [pos for pos, blk in self.cells.items() if blk.block_id in ("cargo", "crate", "cockpit", "console")]
+        per_cargo = (self.cargo_mass / len(cargo_cells)) if cargo_cells else 0.0
+
         for (gx, gy), b in self.cells.items():
-            m = b.total_mass
-            mass_sum += m
+            m = b.total_mass + (per_cargo if (gx, gy) in cargo_cells else 0.0)
+            if (gx, gy) not in cargo_cells:
+                mass_sum += b.total_mass
+            else:
+                mass_sum += b.total_mass
             wx_sum += gx * m
             wy_sum += gy * m
             if b.build_progress >= 1.0:
@@ -106,8 +117,9 @@ class GridEntity:
         for (gx, gy), b in self.cells.items():
             dx = (gx - self.com_gx) * TILE_SIZE
             dy = (gy - self.com_gy) * TILE_SIZE
+            m = b.total_mass + (per_cargo if (gx, gy) in cargo_cells else 0.0)
             # Minimum single-cell self inertia (m * r^2)
-            moi += b.total_mass * (dx * dx + dy * dy + (TILE_SIZE * 0.5) ** 2)
+            moi += m * (dx * dx + dy * dy + (TILE_SIZE * 0.5) ** 2)
 
         self.moment_of_inertia = max(64.0, moi)
         self.total_thrust = thrust_sum

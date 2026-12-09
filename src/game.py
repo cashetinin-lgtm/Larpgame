@@ -27,6 +27,7 @@ from src.world.chunks import ChunkManager, VOID
 from src.world.spawner import spawn_sector_enemies
 from src.data.blocks import BLOCK_DEFS, BUILDABLE_ORDER, BlockInstance, render_block_sprite
 from src.physics.grid_entity import GridEntity
+from src.systems.inventory import weld_block, grind_block, missing_components
 from src.entities.ship import Ship
 from src.entities.enemy_ship import EnemyShip
 from src.systems.docking import DockingSystem
@@ -147,11 +148,7 @@ class Game:
         self.sfx.start_drone()
 
     def _apply_ship_upgrades(self, ship: Ship) -> None:
-        t_lvl = self.upgrades.get("thrust", 0)
-        mod_t, mod_r = ship.get_module_bonuses()
-        ship.thrust_mult = ship.base_thrust_mult * (1.0 + 0.08 * t_lvl + mod_t)
-        ship.rot_mult = ship.base_rot_mult * (1.0 + mod_r)
-        ship.speed_mult = ship.base_speed_mult * (1.0 + 0.05 * t_lvl)
+        ship.refresh_mass_and_bonuses(self.upgrades.get("thrust", 0))
 
     def _reset_run(self) -> None:
         start_x = WORLD_WIDTH / 2
@@ -233,33 +230,46 @@ class Game:
 
         if button == 1:
             block_id = BUILDABLE_ORDER[self.build_selected_idx]
-            bdef = BLOCK_DEFS[block_id]
             existing = grid.cells.get((gx, gy))
+            if existing is not None and existing.build_progress < 1.0:
+                status, missing = weld_block(existing, ship.cargo, 0.25)
+                if status == "missing_parts" and missing:
+                    self._show_toast(f"NEED {missing.upper()}!", 1.3)
+                elif status == "complete":
+                    ship.sync_interior_from_grid()
+                    self._apply_ship_upgrades(ship)
+                    self.sfx.play("capture")
+                    self._show_toast(f"WELDED {existing.definition.name.upper()}!", 1.2)
+                else:
+                    self.space_particles.emit_burst(wx, wy, 5, [YELLOW, ORANGE], speed_range=(15, 55), additive=True)
+                return
+
             can_replace_wall = (
                 existing is not None
                 and existing.block_id == "wall"
                 and block_id in ("door", "window")
             )
-            if self.salvage < bdef.cost:
-                self._show_toast(f"NEED {bdef.cost} SLV!", 1.2)
-                return
             if not can_replace_wall and not grid.is_adjacent_to_existing(gx, gy):
                 self._show_toast("PLACE ADJACENT TO HULL!", 1.2)
                 return
-            self.salvage -= bdef.cost
-            grid.add_block(gx, gy, block_id, build_progress=1.0)
+            frame = grid.add_block(gx, gy, block_id, build_progress=0.05)
+            status, missing = weld_block(frame, ship.cargo, 0.25)
             ship.sync_interior_from_grid()
             self._apply_ship_upgrades(ship)
             self.sfx.play("dock")
             self.space_particles.emit_burst(wx, wy, 10, [YELLOW, CYAN, ORANGE], speed_range=(25, 75), additive=True)
+            if status == "missing_parts" and missing:
+                self._show_toast(f"FRAME PLACED - NEED {missing.upper()}", 1.5)
         elif button == 3:
             if (gx, gy) in ship.core_cells:
                 self._show_toast("CANNOT GRIND CORE BLOCK!", 1.2)
                 return
+            existing = grid.cells.get((gx, gy))
+            if existing is None:
+                return
+            grind_block(existing, ship.cargo)
             removed, frags = grid.remove_cell(gx, gy)
             if removed is not None:
-                refund = max(2, removed.definition.cost // 2)
-                self.salvage += refund
                 ship.sync_interior_from_grid()
                 self._apply_ship_upgrades(ship)
                 self.sfx.play("undock")
@@ -362,11 +372,12 @@ class Game:
                 self._show_toast(f"RADAR ZOOM: {nz:g}x", 1.3)
             elif key == pygame.K_b:
                 self.build_mode = not self.build_mode
-                self._show_toast("BUILD MODE: ON [1-8/LMB/RMB]" if self.build_mode else "BUILD MODE: OFF", 1.8)
-            elif self.build_mode and pygame.K_1 <= key <= pygame.K_8:
+                self._show_toast("BUILD MODE: ON [1-9/HOLD LMB WELD/RMB GRIND]" if self.build_mode else "BUILD MODE: OFF", 2.0)
+            elif self.build_mode and pygame.K_1 <= key <= pygame.K_9:
                 self.build_selected_idx = (key - pygame.K_1) % len(BUILDABLE_ORDER)
                 bdef = BLOCK_DEFS[BUILDABLE_ORDER[self.build_selected_idx]]
-                self._show_toast(f"BLOCK: {bdef.name.upper()} ({bdef.cost} SLV)", 1.3)
+                parts_txt = " ".join(f"{q}{k[:3].upper()}" for k, q in bdef.components)
+                self._show_toast(f"BLOCK: {bdef.name.upper()} [{parts_txt}]", 1.5)
             elif key == pygame.K_f:
                 target = (
                     self.docking.docked_target
@@ -446,11 +457,12 @@ class Game:
                 self._show_toast(f"RADAR ZOOM: {nz:g}x", 1.3)
             elif key == pygame.K_b:
                 self.build_mode = not self.build_mode
-                self._show_toast("BUILD MODE: ON [1-8/LMB/RMB]" if self.build_mode else "BUILD MODE: OFF", 1.8)
-            elif self.build_mode and pygame.K_1 <= key <= pygame.K_8:
+                self._show_toast("BUILD MODE: ON [1-9/HOLD LMB WELD/RMB GRIND]" if self.build_mode else "BUILD MODE: OFF", 2.0)
+            elif self.build_mode and pygame.K_1 <= key <= pygame.K_9:
                 self.build_selected_idx = (key - pygame.K_1) % len(BUILDABLE_ORDER)
                 bdef = BLOCK_DEFS[BUILDABLE_ORDER[self.build_selected_idx]]
-                self._show_toast(f"BLOCK: {bdef.name.upper()} ({bdef.cost} SLV)", 1.3)
+                parts_txt = " ".join(f"{q}{k[:3].upper()}" for k, q in bdef.components)
+                self._show_toast(f"BLOCK: {bdef.name.upper()} [{parts_txt}]", 1.5)
             elif key == pygame.K_m:
                 muted = self.sfx.toggle_mute()
                 self._show_toast("AUDIO: MUTED" if muted else "AUDIO: ON", 1.4)
@@ -643,6 +655,25 @@ class Game:
                             self.space_camera.trigger_shake(1.8, 0.10)
                             self.space_particles.emit_burst(ast.x, ast.y, 6, [YELLOW, ORANGE], speed_range=(20, 60))
 
+                if self.build_mode and pygame.mouse.get_pressed()[0] and pygame.mouse.get_focused():
+                    gx, gy = self._cursor_ship_cell()
+                    blk = self.active_ship.module_grid.cells.get((gx, gy))
+                    if blk is not None and (blk.build_progress < 1.0 or blk.hp < blk.definition.max_hp):
+                        status, missing = weld_block(blk, self.active_ship.cargo, dt)
+                        wx, wy = self.active_ship.grid_cell_to_world(gx, gy)
+                        if random.random() < 0.35:
+                            self.space_particles.emit(
+                                wx, wy,
+                                random.uniform(-35, 35), random.uniform(-35, 35),
+                                random.choice([YELLOW, ORANGE, CYAN]), life=0.18, size=1, additive=True,
+                            )
+                        if status == "complete":
+                            self.active_ship.sync_interior_from_grid()
+                            self._apply_ship_upgrades(self.active_ship)
+                            self.sfx.play("capture")
+                        elif status == "missing_parts" and missing and random.random() < 0.08:
+                            self._show_toast(f"NEED {missing.upper()}!", 1.2)
+
                 if not self.build_mode and pygame.mouse.get_pressed()[0] and pygame.mouse.get_focused():
                     mx, my = pygame.mouse.get_pos()
                     wx, wy = self.space_camera.screen_to_world(mx / self.scale, my / self.scale)
@@ -669,6 +700,9 @@ class Game:
                             )
                         if target_ast.take_damage(42.0 * dt):
                             self.salvage += target_ast.ore_yield
+                            self.active_ship.cargo.add("steel_plate", 2)
+                            self.active_ship.cargo.add(random.choice(("motor", "glass_pane", "computer")), 1)
+                            self._apply_ship_upgrades(self.active_ship)
                             self.sfx.play("capture")
                             self.space_particles.emit_burst(
                                 target_ast.x,
@@ -678,7 +712,7 @@ class Game:
                                 speed_range=(30, 85),
                                 additive=True,
                             )
-                            self._show_toast(f"ASTEROID MINED +{target_ast.ore_yield} SLV", 1.8)
+                            self._show_toast(f"MINED +{target_ast.ore_yield} SLV & PARTS", 1.8)
                             self.starfield.respawn_asteroid(target_ast, self.active_ship.x, self.active_ship.y)
                     elif self.chunk_manager.tile_at_world(wx, wy) != VOID:
                         d_tile = math.hypot(wx - self.active_ship.x, wy - self.active_ship.y)
@@ -687,11 +721,13 @@ class Game:
                             slv = self.chunk_manager.mine_tile_at(wx, wy, 42.0 * dt)
                             if slv > 0:
                                 self.salvage += slv
+                                self.active_ship.cargo.add("steel_plate", 1)
+                                self._apply_ship_upgrades(self.active_ship)
                                 self.sfx.play("capture")
                                 self.space_particles.emit_burst(
                                     wx, wy, 10, [YELLOW, CYAN, ORANGE], speed_range=(25, 75), additive=True
                                 )
-                                self._show_toast(f"ORE MINED +{slv} SLV", 1.5)
+                                self._show_toast(f"ORE MINED +{slv} SLV +1 PLATE", 1.5)
 
                 # Solar flare periodic event (subtle zero-G ion interference)
                 if self.flare_active_timer > 0.0:
@@ -839,8 +875,7 @@ class Game:
                     and block_id in ("door", "window")
                 )
                 valid = (
-                    (can_replace or self.active_ship.module_grid.is_adjacent_to_existing(gx, gy))
-                    and self.salvage >= bdef.cost
+                    can_replace or self.active_ship.module_grid.is_adjacent_to_existing(gx, gy)
                 )
                 wx, wy = self.active_ship.grid_cell_to_world(gx, gy)
                 gsx, gsy = self.space_camera.world_to_screen(wx, wy)
@@ -891,8 +926,21 @@ class Game:
                     zoom=self.space_zoom,
                     solar_flare_warn=self.flare_warn_timer,
                     solar_flare_active=self.flare_active_timer,
-                    build_label=f"{BLOCK_DEFS[BUILDABLE_ORDER[self.build_selected_idx]].name.upper()} ({BLOCK_DEFS[BUILDABLE_ORDER[self.build_selected_idx]].cost})" if self.build_mode else None,
+                    build_label=(
+                        f"{BLOCK_DEFS[BUILDABLE_ORDER[self.build_selected_idx]].name.upper()}"
+                        if self.build_mode
+                        else None
+                    ),
                     build_mode=self.build_mode,
+                    cargo_summary=(
+                        f"PLT:{self.active_ship.cargo.count('steel_plate')} "
+                        f"MOT:{self.active_ship.cargo.count('motor')} "
+                        f"CMP:{self.active_ship.cargo.count('computer')} "
+                        f"GLS:{self.active_ship.cargo.count('glass_pane')} "
+                        f"| {int(self.active_ship.module_grid.total_mass)}kg"
+                        if self.build_mode
+                        else None
+                    ),
                 )
 
         elif self.state == GameState.INTERIOR or (

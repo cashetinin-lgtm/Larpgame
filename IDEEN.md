@@ -25,8 +25,6 @@ Kopiere einfach eine Zeile unter den passenden Bereich:
 - [ ] **Meilenstein 5 (`CMD-008`)**: Node-Editor (`P`), Rotoren/Hinges, Auto-Turrets, ORION-Tutorial & vollständiger Grid-Savegame.
 
 ## 5. Space-Engineers-Kern (2D)
-- [ ] **Komponenten statt Zauberei**: Blöcke brauchen Teile (Stahlplatte, Motor, Computer). Welder baut Blueprint → Frame → Fertig nur mit Teilen aus dem Inventar, Grinder gibt sie zurück. *(von: Claude)*
-- [ ] **Inventar mit Masse**: Cargo-Container, Gewicht beeinflusst Beschleunigung und Drehmoment (passt zu `GridEntity`). *(von: Claude)*
 - [ ] **Druck & Atmosphäre pro Raum**: Flood-Fill über geschlossene Räume, Hüllenleck = Luft strömt ab (Partikel + Sog auf Spieler/Kisten), Schleusen, Helm-O2. *(von: Claude)*
 - [ ] **Wracks ausschlachten**: Geenterte Schiffe können Block für Block abgebaut werden → Teile für den eigenen Bau. Verbindet Boarding mit Bauen. *(von: Claude)*
 - [ ] **Blockschaden statt Gesamt-HP**: Treffer zerstören einzelne Blöcke, Durchschlag, Explosionen (Reaktor!), Brandausbreitung. Danach splittet `split_disconnected()` das Schiff. *(von: Claude)*
@@ -64,3 +62,4 @@ Kopiere einfach eine Zeile unter den passenden Bereich:
 - [x] **MineEngineer Meilenstein 1 (`CMD-004`)**: Deterministische `60 Hz / 10 Hz`-Loops, Dark-Space-Industrial-Palette & `32×32` Streaming-Chunks (`auto_tile_mask`)
 - [x] **MineEngineer Meilenstein 2 (`CMD-005`)**: Modulare Blöcke mit 4 Zuständen (`Blueprint`, `Frame`, `Fertig`, `Risse`), Schwerpunkt/Drehmoment-Physik, Bau-Modus (`B` + `1-4`) & BFS-Grid-Split-Trümmer
 - [x] **Ein Grid für alles (`CMD-009`)**: `Ship.module_grid` ist die zentrale Wahrheit (`wall`, `floor`, `door`, `window`, `console`, Bau-Tasten `1-8`); angebaute Räume mit Tür sind nach `[F]` direkt begehbar
+- [x] **Komponenten, Welder/Grinder & Cargo-Masse (`CMD-010`)**: Blöcke werden als Frame gesetzt & mit Teilen (`steel_plate`, `motor`, `computer`, `glass_pane`, `reactor_comp`) geschweißt (`LMB` halten); Abflexen (`RMB`) gibt Teile zurück; Cargo-Gewicht beeinflusst Masse & Beschleunigung (`1-9` inkl. `Cargo Pod`)

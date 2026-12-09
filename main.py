@@ -1,4 +1,4 @@
-"""Entry point for Pixel Space Docking."""
+"""Entry point for PIXEL BREACH."""
 
 from src.game import Game
 

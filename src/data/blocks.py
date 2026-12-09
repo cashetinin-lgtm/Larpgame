@@ -1,6 +1,6 @@
 """MineEngineer modular block catalog, 4 visual block states, and 16x16 pixel sprites."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import pygame
 from settings import (
     TILE_SIZE,
@@ -12,9 +12,18 @@ from settings import (
     PALETTE_URANIUM,
     CYAN,
     GREEN,
+    ORANGE,
     RED,
     YELLOW,
 )
+
+COMPONENT_MASS: dict[str, float] = {
+    "steel_plate": 1.5,
+    "motor": 2.5,
+    "computer": 1.0,
+    "glass_pane": 1.0,
+    "reactor_comp": 4.0,
+}
 
 
 @dataclass(frozen=True)
@@ -30,56 +39,73 @@ class BlockDef:
     gyro_torque: float = 0.0
     power_gen: float = 0.0
     power_use: float = 0.0
+    components: tuple[tuple[str, int], ...] = ()
 
 
 BLOCK_DEFS: dict[str, BlockDef] = {
     "cockpit": BlockDef(
         "cockpit", "Helm Core", mass=18.0, max_hp=140, cost=0,
         base_color=PALETTE_STEEL_LIGHT, accent_color=CYAN, power_use=2.0,
+        components=(("steel_plate", 2), ("computer", 2)),
     ),
     "console": BlockDef(
         "console", "Helm Console", mass=18.0, max_hp=140, cost=20,
         base_color=PALETTE_STEEL_LIGHT, accent_color=CYAN, power_use=2.0,
+        components=(("steel_plate", 2), ("computer", 2)),
     ),
     "hull": BlockDef(
         "hull", "Armor Hull", mass=12.0, max_hp=100, cost=8,
         base_color=PALETTE_STEEL, accent_color=PALETTE_STEEL_LIGHT,
+        components=(("steel_plate", 2),),
     ),
     "wall": BlockDef(
         "wall", "Armor Wall", mass=12.0, max_hp=100, cost=8,
         base_color=PALETTE_STEEL, accent_color=PALETTE_STEEL_LIGHT,
+        components=(("steel_plate", 2),),
     ),
     "floor": BlockDef(
         "floor", "Deck Floor", mass=6.0, max_hp=75, cost=4,
         base_color=(36, 44, 62), accent_color=PALETTE_STEEL_DARK,
+        components=(("steel_plate", 1),),
     ),
     "door": BlockDef(
         "door", "Airlock Door", mass=10.0, max_hp=80, cost=8,
         base_color=(52, 64, 84), accent_color=PALETTE_WARN_ORANGE, power_use=1.0,
+        components=(("steel_plate", 2), ("motor", 1)),
     ),
     "window": BlockDef(
         "window", "Viewport Glass", mass=8.0, max_hp=60, cost=6,
         base_color=PALETTE_STEEL_DARK, accent_color=CYAN,
+        components=(("steel_plate", 1), ("glass_pane", 2)),
     ),
     "crate": BlockDef(
         "crate", "Supply Crate", mass=8.0, max_hp=50, cost=5,
         base_color=(130, 95, 60), accent_color=(175, 130, 80),
+        components=(("steel_plate", 2),),
     ),
     "thruster": BlockDef(
         "thruster", "Ion Thruster", mass=10.0, max_hp=65, cost=15,
         base_color=PALETTE_STEEL_DARK, accent_color=PALETTE_WARN_ORANGE, thrust=420.0, power_use=5.0,
+        components=(("steel_plate", 3), ("motor", 2), ("computer", 1)),
     ),
     "gyro": BlockDef(
         "gyro", "Gyroscope", mass=14.0, max_hp=80, cost=18,
         base_color=PALETTE_STEEL, accent_color=YELLOW, gyro_torque=1200.0, power_use=4.0,
+        components=(("steel_plate", 3), ("motor", 2), ("computer", 2)),
     ),
     "reactor": BlockDef(
         "reactor", "Power Core", mass=20.0, max_hp=120, cost=25,
         base_color=PALETTE_STEEL_DARK, accent_color=PALETTE_URANIUM, power_gen=60.0,
+        components=(("steel_plate", 4), ("reactor_comp", 2), ("computer", 2)),
+    ),
+    "cargo": BlockDef(
+        "cargo", "Cargo Pod", mass=12.0, max_hp=90, cost=12,
+        base_color=(72, 66, 56), accent_color=ORANGE,
+        components=(("steel_plate", 4), ("motor", 1)),
     ),
 }
 
-BUILDABLE_ORDER = ("wall", "floor", "door", "window", "thruster", "gyro", "reactor", "console")
+BUILDABLE_ORDER = ("wall", "floor", "door", "window", "thruster", "gyro", "reactor", "console", "cargo")
 WALKABLE_BLOCK_IDS = {"floor", "door"}
 
 
@@ -94,6 +120,7 @@ class BlockInstance:
     active: bool = True
     error: bool = False
     facing: int = 0  # 0=E, 1=S, 2=W, 3=N
+    welded_parts: dict[str, int] = field(default_factory=dict)
 
     @property
     def definition(self) -> BlockDef:
@@ -186,6 +213,9 @@ def render_block_sprite(
     elif block.block_id == "reactor":
         pygame.draw.rect(surf, bdef.accent_color, (5, 5, 6, 6))
         pygame.draw.rect(surf, PALETTE_OUTLINE, (5, 5, 6, 6), 1)
+    elif block.block_id == "cargo":
+        pygame.draw.rect(surf, bdef.accent_color, (3, 4, 10, 2))
+        pygame.draw.rect(surf, bdef.accent_color, (3, 10, 10, 2))
     else:
         pygame.draw.rect(surf, bdef.accent_color, (3, 3, 2, 2))
         pygame.draw.rect(surf, bdef.accent_color, (11, 11, 2, 2))

@@ -6,3 +6,6 @@ __pycache__/
 .vscode/
 .idea/
 *.log
+
+# Quick-save written by F5
+savegame.json

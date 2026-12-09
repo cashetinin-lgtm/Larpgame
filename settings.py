@@ -1,4 +1,4 @@
-"""Configuration and tuning constants for Pixel Space Docking."""
+"""Configuration and tuning constants for PIXEL BREACH."""
 
 # Display (internal low-res surface integer-scaled to window)
 INTERNAL_WIDTH = 640
