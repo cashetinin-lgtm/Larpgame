@@ -96,6 +96,7 @@ class HUD:
         solar_flare_warn: float = 0.0,
         solar_flare_active: float = 0.0,
         build_label: str | None = None,
+        build_mode: bool = False,
     ) -> None:
         hostiles = sum(1 for e in enemy_ships if not e.captured)
         speed = int(round(math.hypot(active_ship.vx, active_ship.vy)))
@@ -153,7 +154,7 @@ class HUD:
 
         # 2. Bottom-center MineEngineer-style docked hotbar
         bar_y = INTERNAL_HEIGHT - 28
-        btn_w, btn_h = 34, 22
+        btn_w, btn_h = (34, 22) if interior_session is not None else (31, 22)
         gap = 3
         inertia_on = getattr(active_ship, "inertial_dampeners", True)
         boosting = getattr(active_ship, "boosting", False)
@@ -173,6 +174,7 @@ class HUD:
             ]
         else:
             buttons = [
+                ("BUILD", "B", build_mode, GREEN),
                 ("INERT", "Z", inertia_on, CYAN),
                 ("BOOST", "SHF", boosting, YELLOW),
                 ("EMP", "SPC", not docked, CYAN),

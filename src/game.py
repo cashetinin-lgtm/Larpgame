@@ -121,7 +121,7 @@ class Game:
         self.enemy_ships: list[EnemyShip] = []
         self.fleet_mode = "GUARD"
         self.sector = 1
-        self.salvage = 0
+        self.salvage = 80
         self.upgrades = {"thrust": 0, "armor": 0, "emp": 0}
 
         self.breach_minigame: BreachMinigame | None = None
@@ -158,7 +158,7 @@ class Game:
         start_y = WORLD_HEIGHT / 2
         starter = Ship("VANGUARD-0", start_x, start_y, angle=0.0, faction="player", variant="corvette")
         self.sector = 1
-        self.salvage = 0
+        self.salvage = 80
         self.upgrades = {"thrust": 0, "armor": 0, "emp": 0}
         self.owned_ships = [starter]
         self.active_ship_idx = 0
@@ -296,6 +296,7 @@ class Game:
             if key in (pygame.K_RETURN, pygame.K_SPACE):
                 self._reset_run()
                 self.state = GameState.SPACE
+                self._show_toast("[B] BUILD SHIP BLOCKS | [LMB] MINE ORE | [E] DOCK | [F] WALK", 4.5)
             return
 
         if self.state == GameState.GAME_OVER:
@@ -791,10 +792,10 @@ class Game:
             self.hud.draw_center_screen(
                 self.canvas,
                 "PIXEL BREACH",
-                "DOCK. BREACH. CAPTURE.",
+                "BUILD. MINE. BREACH. COMMAND.",
                 [
-                    "SPACE: [W/A/S/D] FLY   [Z] INERTIA   [E] DOCK / BREACH   [TAB] SWITCH SHIP",
-                    "INTERIOR: [WASD] MOVE   [SPACE / CLICK] SHOOT   [E] RETURN AT AIRLOCK",
+                    "SPACE: [WASD] FLY | [B] BUILD (1-8) | [LMB] MINE ORE | [SPACE] EMP",
+                    "BOARD: [E] DOCK/BREACH | [F] WALK & ROOMS | [1-3] WEAPONS | [G] FLEET",
                     "",
                     "PRESS ENTER OR SPACE TO LAUNCH",
                 ],
@@ -891,6 +892,7 @@ class Game:
                     solar_flare_warn=self.flare_warn_timer,
                     solar_flare_active=self.flare_active_timer,
                     build_label=f"{BLOCK_DEFS[BUILDABLE_ORDER[self.build_selected_idx]].name.upper()} ({BLOCK_DEFS[BUILDABLE_ORDER[self.build_selected_idx]].cost})" if self.build_mode else None,
+                    build_mode=self.build_mode,
                 )
 
         elif self.state == GameState.INTERIOR or (

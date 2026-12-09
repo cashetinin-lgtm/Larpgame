@@ -138,14 +138,8 @@ class Chunk:
         self.grid = [[VOID for _ in range(CHUNK_SIZE)] for _ in range(CHUNK_SIZE)]
         rng = random.Random((self.cx * 73856093) ^ (self.cy * 19349663) ^ self.seed)
 
-        # Avoid cluttering player start zone around world center
-        chunk_center_x = self.cx * CHUNK_PX + CHUNK_PX * 0.5
-        chunk_center_y = self.cy * CHUNK_PX + CHUNK_PX * 0.5
-        if math.hypot(chunk_center_x - WORLD_WIDTH * 0.5, chunk_center_y - WORLD_HEIGHT * 0.5) < 340.0:
-            return
-
-        # 1-2 compact mineral asteroid clusters per outer space chunk
-        num_clusters = rng.randint(1, 2) if rng.random() < 0.72 else 0
+        # 2-3 compact mineral asteroid clusters per space chunk (skip only immediate 130px spawn pad)
+        num_clusters = rng.randint(2, 3) if rng.random() < 0.85 else 1
         ore_pool = (
             IRON_ORE,
             COPPER_ORE,
@@ -159,15 +153,19 @@ class Chunk:
             ALIEN_CRYSTAL,
         )
         for _ in range(num_clusters):
-            ox = rng.randint(5, CHUNK_SIZE - 6)
-            oy = rng.randint(5, CHUNK_SIZE - 6)
+            ox = rng.randint(4, CHUNK_SIZE - 5)
+            oy = rng.randint(4, CHUNK_SIZE - 5)
             rad = rng.randint(2, 4)
-            core_ore = rng.choice(ore_pool[:6] if rng.random() < 0.78 else ore_pool[5:])
+            core_ore = rng.choice(ore_pool[:6] if rng.random() < 0.72 else ore_pool[5:])
             for ty in range(max(1, oy - rad), min(CHUNK_SIZE - 1, oy + rad + 1)):
                 for tx in range(max(1, ox - rad), min(CHUNK_SIZE - 1, ox + rad + 1)):
+                    wx = self.cx * CHUNK_PX + tx * TILE_SIZE + TILE_SIZE * 0.5
+                    wy = self.cy * CHUNK_PX + ty * TILE_SIZE + TILE_SIZE * 0.5
+                    if math.hypot(wx - WORLD_WIDTH * 0.5, wy - WORLD_HEIGHT * 0.5) < 130.0:
+                        continue
                     d = math.hypot(tx - ox, ty - oy) + rng.uniform(-0.45, 0.45)
                     if d <= rad:
-                        if d < rad * 0.52 and rng.random() < 0.55:
+                        if d < rad * 0.52 and rng.random() < 0.60:
                             tile = core_ore
                         elif d > rad * 0.75:
                             tile = STONE
