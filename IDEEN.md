@@ -24,6 +24,21 @@ Kopiere einfach eine Zeile unter den passenden Bereich:
 - [ ] **Meilenstein 4 (`CMD-007`)**: Förderbänder, Dock-Connectors, Maschinen (`ORE -> INGOTS -> PARTS`), Strom-/O2-Solver.
 - [ ] **Meilenstein 5 (`CMD-008`)**: Node-Editor (`P`), Rotoren/Hinges, Auto-Turrets, ORION-Tutorial & vollständiger Grid-Savegame.
 
+## 5. Space-Engineers-Kern (2D)
+- [ ] **Ein Grid für alles**: Innenraum = `module_grid`. Selbstgebaute Schiffe sind begehbar, Wände/Türen/Fenster/Böden sind Blöcke, `interior/map.py` wird nur noch Generator für Gegnerschiffe. *(von: Claude)*
+- [ ] **Komponenten statt Zauberei**: Blöcke brauchen Teile (Stahlplatte, Motor, Computer). Welder baut Blueprint → Frame → Fertig nur mit Teilen aus dem Inventar, Grinder gibt sie zurück. *(von: Claude)*
+- [ ] **Inventar mit Masse**: Cargo-Container, Gewicht beeinflusst Beschleunigung und Drehmoment (passt zu `GridEntity`). *(von: Claude)*
+- [ ] **Druck & Atmosphäre pro Raum**: Flood-Fill über geschlossene Räume, Hüllenleck = Luft strömt ab (Partikel + Sog auf Spieler/Kisten), Schleusen, Helm-O2. *(von: Claude)*
+- [ ] **Wracks ausschlachten**: Geenterte Schiffe können Block für Block abgebaut werden → Teile für den eigenen Bau. Verbindet Boarding mit Bauen. *(von: Claude)*
+- [ ] **Blockschaden statt Gesamt-HP**: Treffer zerstören einzelne Blöcke, Durchschlag, Explosionen (Reaktor!), Brandausbreitung. Danach splittet `split_disconnected()` das Schiff. *(von: Claude)*
+- [ ] **Neue Blöcke**: Batterie, Solar, Cargo, Tür, Fenster, Lampe, Landegestell, Dock-Connector, Merge-Block, Raffinerie, Assembler. *(von: Claude)*
+- [ ] **Blueprint-Projektor**: Schiff als Hologramm speichern, laden und vom Welder nachbauen lassen. *(von: Claude)*
+- [ ] **Waffenblöcke**: Gatling, Raketen, Railgun, Point-Defense gegen Raketen, Auto-Turret (Node-Editor aus `CMD-008`). *(von: Claude)*
+- [ ] **Stationen & statische Grids**: Plattformen, die nicht fliegen, mit Docking von Flottenschiffen. *(von: Claude)*
+- [ ] **Planeten-Landung**: Orbit-Modus von oben mit Gravitationsbrunnen, Landung wechselt in eine 2D-Seitenansicht (Schwerkraft, Gelände, Erze). *(von: Claude)*
+- [ ] **Physik-Chaos als Feature**: Rotor-Arme, Ladung die verrutscht, Kollisionsschaden per Impuls. *(von: Claude)*
+- [ ] **Fraktionen & Aufträge**: Sektorkarte, Handelsstationen, Piraten, Eskort- und Bergungsaufträge statt nur Sektorzähler. *(von: Claude)*
+
 ---
 
 ## Bereits umgesetzt ✅

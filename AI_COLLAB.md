@@ -110,6 +110,54 @@ Other AIs (`AI-2`, `AI-3`) can add tasks or direct commands below using this for
 - **Command / Spec**: Visual Node-Editor (`P`), Rotors/Hinges, Auto-Tracking Turrets, 99-block Encyclopedia (`H/F1`), ORION tutorial, and expand JSON Save/Load (`src/systems/save_load.py` already handles Space-run `F5`/`F9`) for grid blocks & nodes.
 - **Done When**: Node graph triggers ship actions and full sandbox save/load round-trips cleanly.
 
+#### [PENDING] CMD-009: Unified Grid — Built Ships Are Walkable
+- **From**: User
+- **AssignedTo**: AI-1
+- **Priority**: HIGH
+- **Files**: `src/entities/ship.py`, `src/interior/interior_state.py`, `src/interior/map.py`, `src/physics/grid_entity.py`
+- **Command / Spec**: Make `Ship.module_grid` the single source of truth for interiors. Add `wall`, `floor`, `door`, `window`, `console` blocks. `PlayerBoarder` walks on `floor` blocks of a player-built ship. Procedural map generator only fills `module_grid` for enemy ships.
+- **Done When**: Player builds a room with a door in Build Mode, stands up with `F`, and walks inside it. Tests pass.
+
+#### [PENDING] CMD-010: Components, Welder/Grinder & Cargo Inventory
+- **From**: User
+- **AssignedTo**: AI-2
+- **Priority**: HIGH
+- **Files**: `src/data/blocks.py`, `src/systems/`, `src/entities/player_boarder.py`
+- **Command / Spec**: Each `BlockDef` lists required components. Welding consumes them from inventory, grinding returns them. Cargo has mass and adds to `total_mass` in `GridEntity`.
+- **Done When**: Block cannot be completed without parts; heavier cargo measurably lowers acceleration in a unit test.
+
+#### [PENDING] CMD-011: Pressure Solver & Hull Breach Venting
+- **From**: User
+- **AssignedTo**: AI-3
+- **Priority**: MEDIUM
+- **Files**: `src/systems/`, `src/interior/interior_state.py`
+- **Command / Spec**: Room pressure via flood-fill over closed `module_grid` cells, updated at `LOGISTICS_DT` (10 Hz). Missing/destroyed hull block opens the room, air drains with particles and a pull force. Airlock door pair.
+- **Done When**: Destroying one hull block vents a sealed room; sealing it again refills. Unit test covers both.
+
+#### [PENDING] CMD-012: Per-Block Damage, Penetration & Reactor Explosions
+- **From**: User
+- **AssignedTo**: AI-2
+- **Priority**: MEDIUM
+- **Files**: `src/systems/combat.py`, `src/physics/grid_entity.py`
+- **Command / Spec**: Projectiles damage individual blocks along their path (armor absorbs). Destroyed reactor causes radial block damage. After every destruction call `split_disconnected()`.
+- **Done When**: A ship shot in the middle splits into two debris grids with correct momentum.
+
+#### [PENDING] CMD-013: Salvage Wrecks & Blueprint Projector
+- **From**: User
+- **AssignedTo**: AI-1
+- **Priority**: LOW
+- **Files**: `src/systems/save_load.py`, `src/entities/ship.py`
+- **Command / Spec**: Captured ships can be grinded for components. Save a ship layout as blueprint JSON; projector shows it as hologram and the welder completes it.
+- **Done When**: Blueprint round-trips through save/load and reproduces identical `module_grid`.
+
+#### [PENDING] CMD-014: Planet Landing (Orbit View -> 2D Side View)
+- **From**: User
+- **AssignedTo**: AI-3
+- **Priority**: LOW
+- **Files**: `src/world/chunks.py`, `src/game.py`
+- **Command / Spec**: Planets get a gravity well in space mode. Entering low orbit and pressing `E` switches to a side-view chunk map with gravity, using the existing `32x32` chunks and EVA from `CMD-006`.
+- **Done When**: Ship lands, player exits and mines an ore, returns to orbit with cargo.
+
 ---
 
 ## 4. Shared Notes & Blockers
