@@ -14,7 +14,7 @@ from src.entities.ship import Ship
 from src.entities.enemy_ship import EnemyShip
 from src.systems.docking import DockingSystem
 from src.systems.breach_minigame import BreachMinigame
-from src.interior.map import InteriorMap, BREACH, FLOOR, BRIDGE, CRATE, WALL
+from src.interior.map import InteriorMap, BREACH, FLOOR, BRIDGE, CRATE, WALL, DOOR, WINDOW
 from src.interior.interior_state import InteriorSession, CompositeDeck
 from src.entities.player_boarder import PlayerBoarder
 from src.entities.enemy_soldier import EnemySoldier
@@ -371,13 +371,55 @@ class TestPixelBreach(unittest.TestCase):
         # Tangential velocity v_new = v + omega x r differs from zero-omega drift
         self.assertNotAlmostEqual(frags[0].vy, grid.vy, places=2)
 
-        # Adding thruster module to Ship increases thrust multiplier cleanly
+        # Adding thruster module outside Ship's core hull increases thrust multiplier cleanly
         ship = Ship("BUILDER", 400, 400, variant="corvette")
         base_thrust = ship.base_thrust_mult
-        ship.module_grid.add_block(2, 0, "thruster")
+        ship.module_grid.add_block(-9, 0, "thruster")
         extra_t, _ = ship.get_module_bonuses()
         self.assertGreater(extra_t, 0.0)
         self.assertGreater(base_thrust * (1.0 + extra_t), base_thrust)
+
+    def test_unified_grid_built_room_is_walkable(self) -> None:
+        ship = Ship("BUILDER-ROOM", 500, 500, variant="scout")
+        # Find a bottom outer hull wall adjacent to an interior floor cell
+        door_pos = None
+        for (gx, gy), blk in ship.module_grid.cells.items():
+            if blk.block_id == "wall":
+                above = ship.module_grid.cells.get((gx, gy - 1))
+                below = ship.module_grid.cells.get((gx, gy + 1))
+                if above is not None and above.block_id == "floor" and below is None:
+                    door_pos = (gx, gy)
+                    break
+        self.assertIsNotNone(door_pos)
+        dx, dy = door_pos
+
+        # Convert outer wall into a doorway and attach an enclosed 1x2 walkable room with a window
+        ship.module_grid.add_block(dx, dy, "door")
+        ship.module_grid.add_block(dx, dy + 1, "floor")
+        ship.module_grid.add_block(dx - 1, dy + 1, "wall")
+        ship.module_grid.add_block(dx + 1, dy + 1, "wall")
+        ship.module_grid.add_block(dx, dy + 2, "window")
+        ship.sync_interior_from_grid()
+
+        # Verify InteriorMap reflects unified GridEntity tiles (DOOR walkable, WINDOW/WALL solid)
+        session = InteriorSession(target_ship=None, player_ship=ship)
+        min_gx = min(gx for gx, _ in ship.module_grid.cells)
+        min_gy = min(gy for _, gy in ship.module_grid.cells)
+        door_col, door_row = dx - min_gx, dy - min_gy
+        room_col, room_row = dx - min_gx, dy + 1 - min_gy
+        win_col, win_row = dx - min_gx, dy + 2 - min_gy
+
+        self.assertEqual(session.deck.tile_at(door_col, door_row), DOOR)
+        self.assertEqual(session.deck.tile_at(room_col, room_row), FLOOR)
+        self.assertEqual(session.deck.tile_at(win_col, win_row), WINDOW)
+
+        # Place PlayerBoarder in front of the built door and confirm walking onto room floor works, window blocks
+        door_rect = pygame.Rect(door_col * 16 + 3, door_row * 16 + 3, 10, 10)
+        room_rect = pygame.Rect(room_col * 16 + 3, room_row * 16 + 3, 10, 10)
+        win_rect = pygame.Rect(win_col * 16 + 3, win_row * 16 + 3, 10, 10)
+        self.assertFalse(session.deck.collides_rect(door_rect))
+        self.assertFalse(session.deck.collides_rect(room_rect))
+        self.assertTrue(session.deck.collides_rect(win_rect))
 
 
 if __name__ == "__main__":

@@ -3,23 +3,7 @@
 import math
 import random
 import pygame
-from settings import (
-    WORLD_WIDTH,
-    WORLD_HEIGHT,
-    PLAYER_THRUST,
-    PLAYER_REVERSE_THRUST,
-    PLAYER_ROT_SPEED,
-    PLAYER_MAX_SPEED,
-    SHIP_DAMPING,
-    CYAN,
-    BLUE,
-    RED,
-    ORANGE,
-    GREEN,
-    WHITE,
-    DARK_GRAY,
-    YELLOW,
-)
+from settings import TILE_SIZE, WORLD_WIDTH, WORLD_HEIGHT, PLAYER_THRUST, PLAYER_REVERSE_THRUST, PLAYER_ROT_SPEED, PLAYER_MAX_SPEED, SHIP_DAMPING, CYAN, BLUE, RED, ORANGE, GREEN, WHITE, DARK_GRAY, YELLOW
 from src.interior.map import InteriorMap
 from src.data.blocks import render_block_sprite
 from src.physics.grid_entity import GridEntity
@@ -113,16 +97,64 @@ class Ship:
         self.breached = False
         self.captured = faction == "player"
         self.interior_seed = hash((name, int(x), int(y))) & 0xFFFF
-        self.interior_map = InteriorMap(variant=variant, seed=self.interior_seed)
+        base_map = InteriorMap(variant=variant, seed=self.interior_seed)
         self.module_grid = GridEntity(x, y, angle=-math.radians(angle))
-        self.module_grid.add_block(0, 0, "cockpit")
-        for gx, gy in ((1, 0), (-1, 0), (0, -1), (0, 1)):
-            self.module_grid.add_block(gx, gy, "hull")
-        if variant != "scout":
-            self.module_grid.add_block(-2, 0, "thruster")
+        ox, oy = base_map.fill_module_grid(self.module_grid)
+        self._console_rel = (base_map.console_tile[0] - ox, base_map.console_tile[1] - oy)
+        self._breach_rel = (base_map.breach_tile[0] - ox, base_map.breach_tile[1] - oy)
+        self._top_airlock_rel = (base_map.top_airlock_tile[0] - ox, base_map.top_airlock_tile[1] - oy)
+        self._enemy_spawns_rel = [
+            (int(sx // TILE_SIZE) - ox, int(sy // TILE_SIZE) - oy)
+            for sx, sy in base_map.enemy_spawns
+        ]
         self.core_cells = set(self.module_grid.cells.keys())
+        self.interior_map = base_map
         self._rebuild_sprite()
         self.radius = max(self.base_sprite.get_width(), self.base_sprite.get_height()) * 0.42
+
+    def sync_interior_from_grid(self) -> InteriorMap:
+        """Rebuild InteriorMap & exterior sprites directly from module_grid (single source of truth)."""
+        self.interior_map = InteriorMap.from_module_grid(
+            self.module_grid,
+            variant=self.variant,
+            top_airlock_rel=self._top_airlock_rel,
+            breach_rel=self._breach_rel,
+            console_rel=self._console_rel,
+            enemy_spawns_rel=self._enemy_spawns_rel,
+        )
+        self._rebuild_sprite()
+        self.radius = max(self.base_sprite.get_width(), self.base_sprite.get_height()) * 0.42
+        return self.interior_map
+
+    def _grid_bounds(self) -> tuple[int, int, int, int]:
+        if not self.module_grid.cells:
+            return (0, 0, 1, 1)
+        min_gx = min(gx for gx, _ in self.module_grid.cells)
+        max_gx = max(gx for gx, _ in self.module_grid.cells)
+        min_gy = min(gy for _, gy in self.module_grid.cells)
+        max_gy = max(gy for _, gy in self.module_grid.cells)
+        return min_gx, min_gy, max_gx - min_gx + 1, max_gy - min_gy + 1
+
+    def grid_cell_to_world(self, gx: int, gy: int) -> tuple[float, float]:
+        min_gx, min_gy, cols, rows = self._grid_bounds()
+        lx = (gx - min_gx + 0.5 - cols * 0.5) * 8.0 + 3.0
+        ly = (gy - min_gy + 0.5 - rows * 0.5) * 8.0
+        rad = math.radians(self.angle)
+        return (
+            self.x + lx * math.cos(rad) + ly * math.sin(rad),
+            self.y - lx * math.sin(rad) + ly * math.cos(rad),
+        )
+
+    def world_to_grid_cell(self, wx: float, wy: float) -> tuple[int, int]:
+        min_gx, min_gy, cols, rows = self._grid_bounds()
+        dx = wx - self.x
+        dy = wy - self.y
+        rad = math.radians(self.angle)
+        lx = dx * math.cos(rad) - dy * math.sin(rad)
+        ly = dx * math.sin(rad) + dy * math.cos(rad)
+        gx = int(round((lx - 3.0) / 8.0 + cols * 0.5 - 0.5 + min_gx))
+        gy = int(round(ly / 8.0 + rows * 0.5 - 0.5 + min_gy))
+        return gx, gy
 
     def get_module_bonuses(self) -> tuple[float, float]:
         """Return (extra_thrust_ratio, extra_rot_ratio) from player-built ship modules."""
@@ -366,14 +398,11 @@ class Ship:
         rect = rotated.get_rect(center=(sx, sy))
         surface.blit(rotated, rect)
 
-        # Render player-built modular blocks attached beyond the core hull
-        rad = math.radians(self.angle)
-        ca, sa = math.cos(rad), math.sin(rad)
+        # Render non-structural equipment badges added beyond the core hull
         for (gx, gy), b in self.module_grid.cells.items():
-            if (gx, gy) in self.core_cells:
+            if (gx, gy) in self.core_cells or b.block_id not in ("thruster", "gyro", "reactor"):
                 continue
-            bx = self.x + (gx * 8.0) * ca + (gy * 8.0) * sa
-            by = self.y - (gx * 8.0) * sa + (gy * 8.0) * ca
+            bx, by = self.grid_cell_to_world(gx, gy)
             bsx, bsy = camera.world_to_screen(bx, by)
             blk8 = pygame.transform.scale(render_block_sprite(b), (8, 8))
             brot = pygame.transform.rotate(blk8, self.angle)

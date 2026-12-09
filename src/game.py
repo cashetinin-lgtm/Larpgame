@@ -223,32 +223,32 @@ class Game:
     def _cursor_ship_cell(self) -> tuple[int, int]:
         mx, my = pygame.mouse.get_pos()
         wx, wy = self.space_camera.screen_to_world(mx / self.scale, my / self.scale)
-        dx = wx - self.active_ship.x
-        dy = wy - self.active_ship.y
-        rad = math.radians(self.active_ship.angle)
-        lx = dx * math.cos(rad) - dy * math.sin(rad)
-        ly = dx * math.sin(rad) + dy * math.cos(rad)
-        return int(round(lx / 8.0)), int(round(ly / 8.0))
+        return self.active_ship.world_to_grid_cell(wx, wy)
 
     def _handle_build_click(self, button: int) -> None:
         ship = self.active_ship
         gx, gy = self._cursor_ship_cell()
         grid = ship.module_grid
-        rad = math.radians(ship.angle)
-        wx = ship.x + (gx * 8.0) * math.cos(rad) + (gy * 8.0) * math.sin(rad)
-        wy = ship.y - (gx * 8.0) * math.sin(rad) + (gy * 8.0) * math.cos(rad)
+        wx, wy = ship.grid_cell_to_world(gx, gy)
 
         if button == 1:
             block_id = BUILDABLE_ORDER[self.build_selected_idx]
             bdef = BLOCK_DEFS[block_id]
+            existing = grid.cells.get((gx, gy))
+            can_replace_wall = (
+                existing is not None
+                and existing.block_id == "wall"
+                and block_id in ("door", "window")
+            )
             if self.salvage < bdef.cost:
                 self._show_toast(f"NEED {bdef.cost} SLV!", 1.2)
                 return
-            if not grid.is_adjacent_to_existing(gx, gy):
+            if not can_replace_wall and not grid.is_adjacent_to_existing(gx, gy):
                 self._show_toast("PLACE ADJACENT TO HULL!", 1.2)
                 return
             self.salvage -= bdef.cost
             grid.add_block(gx, gy, block_id, build_progress=1.0)
+            ship.sync_interior_from_grid()
             self._apply_ship_upgrades(ship)
             self.sfx.play("dock")
             self.space_particles.emit_burst(wx, wy, 10, [YELLOW, CYAN, ORANGE], speed_range=(25, 75), additive=True)
@@ -260,6 +260,7 @@ class Game:
             if removed is not None:
                 refund = max(2, removed.definition.cost // 2)
                 self.salvage += refund
+                ship.sync_interior_from_grid()
                 self._apply_ship_upgrades(ship)
                 self.sfx.play("undock")
                 self.space_particles.emit_burst(wx, wy, 8, [ORANGE, RED], speed_range=(20, 65), additive=True)
@@ -276,6 +277,9 @@ class Game:
     def _enter_interior(self, target_ship: Ship | None = None) -> None:
         self.entering_interior = False
         self.entering_target = None
+        self.active_ship.sync_interior_from_grid()
+        if target_ship is not None:
+            target_ship.sync_interior_from_grid()
         self.interior_session = InteriorSession(
             target_ship=target_ship,
             player_ship=self.active_ship,
@@ -357,8 +361,8 @@ class Game:
                 self._show_toast(f"RADAR ZOOM: {nz:g}x", 1.3)
             elif key == pygame.K_b:
                 self.build_mode = not self.build_mode
-                self._show_toast("BUILD MODE: ON [1-4/LMB/RMB]" if self.build_mode else "BUILD MODE: OFF", 1.8)
-            elif self.build_mode and key in (pygame.K_1, pygame.K_2, pygame.K_3, pygame.K_4):
+                self._show_toast("BUILD MODE: ON [1-8/LMB/RMB]" if self.build_mode else "BUILD MODE: OFF", 1.8)
+            elif self.build_mode and pygame.K_1 <= key <= pygame.K_8:
                 self.build_selected_idx = (key - pygame.K_1) % len(BUILDABLE_ORDER)
                 bdef = BLOCK_DEFS[BUILDABLE_ORDER[self.build_selected_idx]]
                 self._show_toast(f"BLOCK: {bdef.name.upper()} ({bdef.cost} SLV)", 1.3)
@@ -441,8 +445,8 @@ class Game:
                 self._show_toast(f"RADAR ZOOM: {nz:g}x", 1.3)
             elif key == pygame.K_b:
                 self.build_mode = not self.build_mode
-                self._show_toast("BUILD MODE: ON [1-4/LMB/RMB]" if self.build_mode else "BUILD MODE: OFF", 1.8)
-            elif self.build_mode and key in (pygame.K_1, pygame.K_2, pygame.K_3, pygame.K_4):
+                self._show_toast("BUILD MODE: ON [1-8/LMB/RMB]" if self.build_mode else "BUILD MODE: OFF", 1.8)
+            elif self.build_mode and pygame.K_1 <= key <= pygame.K_8:
                 self.build_selected_idx = (key - pygame.K_1) % len(BUILDABLE_ORDER)
                 bdef = BLOCK_DEFS[BUILDABLE_ORDER[self.build_selected_idx]]
                 self._show_toast(f"BLOCK: {bdef.name.upper()} ({bdef.cost} SLV)", 1.3)
@@ -827,13 +831,17 @@ class Game:
                 gx, gy = self._cursor_ship_cell()
                 block_id = BUILDABLE_ORDER[self.build_selected_idx]
                 bdef = BLOCK_DEFS[block_id]
+                existing = self.active_ship.module_grid.cells.get((gx, gy))
+                can_replace = (
+                    existing is not None
+                    and existing.block_id == "wall"
+                    and block_id in ("door", "window")
+                )
                 valid = (
-                    self.active_ship.module_grid.is_adjacent_to_existing(gx, gy)
+                    (can_replace or self.active_ship.module_grid.is_adjacent_to_existing(gx, gy))
                     and self.salvage >= bdef.cost
                 )
-                rad = math.radians(self.active_ship.angle)
-                wx = self.active_ship.x + (gx * 8.0) * math.cos(rad) + (gy * 8.0) * math.sin(rad)
-                wy = self.active_ship.y - (gx * 8.0) * math.sin(rad) + (gy * 8.0) * math.cos(rad)
+                wx, wy = self.active_ship.grid_cell_to_world(gx, gy)
                 gsx, gsy = self.space_camera.world_to_screen(wx, wy)
                 ghost = pygame.transform.scale(
                     render_block_sprite(BlockInstance(block_id, gx, gy), is_blueprint=True, blueprint_valid=valid),

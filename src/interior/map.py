@@ -13,14 +13,35 @@ BREACH = 3
 CRATE = 4
 CONSOLE = 5
 BRIDGE = 6
+DOOR = 7
+WINDOW = 8
 
-SOLID_TILES = {VOID, WALL, CRATE, CONSOLE}
-WALKABLE_TILES = {FLOOR, BREACH, BRIDGE}
+SOLID_TILES = {VOID, WALL, CRATE, CONSOLE, WINDOW}
+WALKABLE_TILES = {FLOOR, BREACH, BRIDGE, DOOR}
 
 
 class InteriorMap:
-    def __init__(self, variant: str = "corvette", seed: int = 0) -> None:
+    def __init__(
+        self,
+        variant: str = "corvette",
+        seed: int = 0,
+        _skip_generate: bool = False,
+    ) -> None:
         self.variant = variant
+        if _skip_generate:
+            self.cols = 1
+            self.rows = 1
+            self.width_px = TILE_SIZE
+            self.height_px = TILE_SIZE
+            self.grid = [[VOID]]
+            self.crate_hp: dict[tuple[int, int], int] = {}
+            self.console_tile = (0, 0)
+            self.helm_stand_px = (8.0, 8.0)
+            self.breach_tile = (0, 0)
+            self.top_airlock_tile = (0, 0)
+            self.spawn_px = (8.0, 8.0)
+            self.enemy_spawns: list[tuple[float, float]] = []
+            return
         rng = random.Random(seed)
 
         if variant == "scout":
@@ -286,6 +307,146 @@ class InteriorMap:
             pygame.draw.line(surface, CYAN, (sx + 1, sy), (sx + 1, sy + TILE_SIZE - 1), 2)
             pygame.draw.line(surface, CYAN, (sx + TILE_SIZE - 2, sy), (sx + TILE_SIZE - 2, sy + TILE_SIZE - 1), 2)
             pygame.draw.line(surface, ORANGE, (sx + 4, sy + TILE_SIZE // 2), (sx + TILE_SIZE - 5, sy + TILE_SIZE // 2), 1)
+        elif tile == DOOR:
+            pygame.draw.rect(surface, (28, 34, 48), rect)
+            pygame.draw.line(surface, ORANGE, (sx + 1, sy + 1), (sx + 1, sy + TILE_SIZE - 2), 2)
+            pygame.draw.line(surface, ORANGE, (sx + TILE_SIZE - 2, sy + 1), (sx + TILE_SIZE - 2, sy + TILE_SIZE - 2), 2)
+            pygame.draw.line(surface, CYAN, (sx + 4, sy + 2), (sx + TILE_SIZE - 5, sy + 2), 1)
+            pygame.draw.line(surface, CYAN, (sx + 4, sy + TILE_SIZE - 3), (sx + TILE_SIZE - 5, sy + TILE_SIZE - 3), 1)
+        elif tile == WINDOW:
+            pygame.draw.rect(surface, (60, 72, 92), rect)
+            pygame.draw.rect(surface, (26, 74, 122), (sx + 3, sy + 3, TILE_SIZE - 6, TILE_SIZE - 6))
+            pygame.draw.line(surface, CYAN, (sx + 4, sy + 4), (sx + TILE_SIZE - 5, sy + 4), 1)
+
+    def fill_module_grid(self, grid_entity) -> tuple[int, int]:
+        """Populate a GridEntity directly from this InteriorMap centered around (0, 0)."""
+        ox = self.cols // 2
+        oy = self.rows // 2
+        grid_entity.cells.clear()
+        tile_to_block = {
+            FLOOR: "floor",
+            WALL: "wall",
+            BREACH: "door",
+            CRATE: "crate",
+            CONSOLE: "console",
+            DOOR: "door",
+            WINDOW: "window",
+        }
+        for r in range(self.rows):
+            for c in range(self.cols):
+                t = self.grid[r][c]
+                if t == VOID:
+                    continue
+                bid = tile_to_block.get(t, "wall")
+                gx, gy = c - ox, r - oy
+                grid_entity.add_block(gx, gy, bid, build_progress=1.0)
+                if t == CRATE:
+                    grid_entity.cells[(gx, gy)].hp = self.crate_hp.get((c, r), 50)
+        grid_entity.recompute_mass_properties()
+        return (ox, oy)
+
+    @classmethod
+    def from_module_grid(
+        cls,
+        grid_entity,
+        variant: str = "corvette",
+        top_airlock_rel: tuple[int, int] | None = None,
+        breach_rel: tuple[int, int] | None = None,
+        console_rel: tuple[int, int] | None = None,
+        enemy_spawns_rel: list[tuple[int, int]] | None = None,
+    ) -> "InteriorMap":
+        """Build a live walkable InteriorMap directly from a GridEntity (single source of truth)."""
+        imap = cls(variant=variant, seed=0, _skip_generate=True)
+        if not grid_entity.cells:
+            return imap
+
+        min_gx = min(gx for gx, _ in grid_entity.cells)
+        max_gx = max(gx for gx, _ in grid_entity.cells)
+        min_gy = min(gy for _, gy in grid_entity.cells)
+        max_gy = max(gy for _, gy in grid_entity.cells)
+
+        imap.cols = max_gx - min_gx + 1
+        imap.rows = max_gy - min_gy + 1
+        imap.width_px = imap.cols * TILE_SIZE
+        imap.height_px = imap.rows * TILE_SIZE
+        imap.grid = [[VOID for _ in range(imap.cols)] for _ in range(imap.rows)]
+        imap.crate_hp = {}
+
+        block_to_tile = {
+            "floor": FLOOR,
+            "door": DOOR,
+            "window": WINDOW,
+            "console": CONSOLE,
+            "cockpit": CONSOLE,
+            "crate": CRATE,
+            "wall": WALL,
+            "hull": WALL,
+            "thruster": WALL,
+            "gyro": WALL,
+            "reactor": WALL,
+        }
+        found_console = None
+        first_floor = (0, 0)
+        for (gx, gy), blk in grid_entity.cells.items():
+            c = gx - min_gx
+            r = gy - min_gy
+            tile = block_to_tile.get(blk.block_id, WALL)
+            imap.grid[r][c] = tile
+            if tile == CRATE:
+                imap.crate_hp[(c, r)] = blk.hp
+            elif tile == CONSOLE and found_console is None:
+                found_console = (c, r)
+            elif tile in (FLOOR, DOOR) and first_floor == (0, 0):
+                first_floor = (c, r)
+
+        if console_rel is not None and (console_rel[0] - min_gx, console_rel[1] - min_gy) != (-min_gx, -min_gy):
+            cc = max(0, min(imap.cols - 1, console_rel[0] - min_gx))
+            cr = max(0, min(imap.rows - 1, console_rel[1] - min_gy))
+            imap.console_tile = (cc, cr)
+        elif found_console is not None:
+            imap.console_tile = found_console
+        else:
+            imap.console_tile = (max(0, imap.cols - 2), imap.rows // 2)
+
+        # Pick walkable helm standing cell next to console
+        cc, cr = imap.console_tile
+        stand_cell = (max(0, cc - 1), cr)
+        if imap.tile_at(*stand_cell) not in WALKABLE_TILES:
+            for dc, dr in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+                if imap.tile_at(cc + dc, cr + dr) in WALKABLE_TILES:
+                    stand_cell = (cc + dc, cr + dr)
+                    break
+            else:
+                stand_cell = first_floor
+        imap.helm_stand_px = (
+            stand_cell[0] * TILE_SIZE + TILE_SIZE / 2,
+            stand_cell[1] * TILE_SIZE + TILE_SIZE / 2,
+        )
+
+        if breach_rel is not None:
+            bc = max(0, min(imap.cols - 1, breach_rel[0] - min_gx))
+            br = max(0, min(imap.rows - 1, breach_rel[1] - min_gy))
+            imap.breach_tile = (bc, br)
+            imap.grid[br][bc] = BREACH
+        else:
+            imap.breach_tile = (max(1, imap.cols // 4), imap.rows - 1)
+
+        if top_airlock_rel is not None:
+            tc = max(0, min(imap.cols - 1, top_airlock_rel[0] - min_gx))
+            tr = max(0, min(imap.rows - 1, top_airlock_rel[1] - min_gy))
+            imap.top_airlock_tile = (tc, tr)
+        else:
+            imap.top_airlock_tile = (imap.breach_tile[0], 0)
+
+        bx, by = imap.breach_tile
+        imap.spawn_px = (bx * TILE_SIZE + TILE_SIZE / 2, max(0, by - 1) * TILE_SIZE + TILE_SIZE / 2)
+
+        if enemy_spawns_rel:
+            imap.enemy_spawns = [
+                ((gx - min_gx) * TILE_SIZE + TILE_SIZE / 2, (gy - min_gy) * TILE_SIZE + TILE_SIZE / 2)
+                for gx, gy in enemy_spawns_rel
+            ]
+        return imap
 
     def render_ship_surface(
         self,
@@ -345,10 +506,13 @@ class InteriorMap:
                     if c in (1, 2) and 1 < r < self.rows - 2 and r != mid_r:
                         pygame.draw.rect(surf, (38, 44, 56), (sx + 2, sy + 2, max(2, block_size - 4), max(2, block_size - 4)))
 
-                    # Cockpit canopy at console tile
+                    # Cockpit canopy at console tile & glass viewport windows
                     if tile == CONSOLE:
                         pygame.draw.rect(surf, (40, 120, 210), (sx + 1, sy + 1, block_size - 2, block_size - 2))
                         pygame.draw.rect(surf, CYAN, (sx + 2, sy + 2, max(2, block_size - 4), 2))
+                    elif tile == WINDOW:
+                        pygame.draw.rect(surf, (30, 88, 150), (sx + 2, sy + 2, max(2, block_size - 4), max(2, block_size - 4)))
+                        pygame.draw.line(surf, CYAN, (sx + 2, sy + 2), (sx + block_size - 3, sy + 2), 1)
 
                     # Airlock hatch at breach tile
                     if tile == BREACH:

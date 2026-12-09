@@ -37,9 +37,33 @@ BLOCK_DEFS: dict[str, BlockDef] = {
         "cockpit", "Helm Core", mass=18.0, max_hp=140, cost=0,
         base_color=PALETTE_STEEL_LIGHT, accent_color=CYAN, power_use=2.0,
     ),
+    "console": BlockDef(
+        "console", "Helm Console", mass=18.0, max_hp=140, cost=20,
+        base_color=PALETTE_STEEL_LIGHT, accent_color=CYAN, power_use=2.0,
+    ),
     "hull": BlockDef(
         "hull", "Armor Hull", mass=12.0, max_hp=100, cost=8,
         base_color=PALETTE_STEEL, accent_color=PALETTE_STEEL_LIGHT,
+    ),
+    "wall": BlockDef(
+        "wall", "Armor Wall", mass=12.0, max_hp=100, cost=8,
+        base_color=PALETTE_STEEL, accent_color=PALETTE_STEEL_LIGHT,
+    ),
+    "floor": BlockDef(
+        "floor", "Deck Floor", mass=6.0, max_hp=75, cost=4,
+        base_color=(36, 44, 62), accent_color=PALETTE_STEEL_DARK,
+    ),
+    "door": BlockDef(
+        "door", "Airlock Door", mass=10.0, max_hp=80, cost=8,
+        base_color=(52, 64, 84), accent_color=PALETTE_WARN_ORANGE, power_use=1.0,
+    ),
+    "window": BlockDef(
+        "window", "Viewport Glass", mass=8.0, max_hp=60, cost=6,
+        base_color=PALETTE_STEEL_DARK, accent_color=CYAN,
+    ),
+    "crate": BlockDef(
+        "crate", "Supply Crate", mass=8.0, max_hp=50, cost=5,
+        base_color=(130, 95, 60), accent_color=(175, 130, 80),
     ),
     "thruster": BlockDef(
         "thruster", "Ion Thruster", mass=10.0, max_hp=65, cost=15,
@@ -55,7 +79,8 @@ BLOCK_DEFS: dict[str, BlockDef] = {
     ),
 }
 
-BUILDABLE_ORDER = ("hull", "thruster", "gyro", "reactor")
+BUILDABLE_ORDER = ("wall", "floor", "door", "window", "thruster", "gyro", "reactor", "console")
+WALKABLE_BLOCK_IDS = {"floor", "door"}
 
 
 @dataclass
@@ -139,9 +164,19 @@ def render_block_sprite(
     pygame.draw.rect(surf, PALETTE_OUTLINE, (0, 0, TILE_SIZE, TILE_SIZE), 1)
 
     # Module detail
-    if block.block_id == "cockpit":
+    if block.block_id in ("cockpit", "console"):
         pygame.draw.rect(surf, CYAN, (4, 4, 8, 5))
         pygame.draw.rect(surf, PALETTE_OUTLINE, (4, 4, 8, 5), 1)
+    elif block.block_id == "floor":
+        pygame.draw.rect(surf, (28, 34, 48), (1, 1, TILE_SIZE - 2, TILE_SIZE - 2))
+        pygame.draw.rect(surf, bdef.base_color, (1, 1, TILE_SIZE - 2, TILE_SIZE - 2), 1)
+    elif block.block_id == "door":
+        pygame.draw.rect(surf, (28, 34, 48), (2, 2, TILE_SIZE - 4, TILE_SIZE - 4))
+        pygame.draw.line(surf, bdef.accent_color, (3, 2), (3, TILE_SIZE - 3), 2)
+        pygame.draw.line(surf, bdef.accent_color, (TILE_SIZE - 4, 2), (TILE_SIZE - 4, TILE_SIZE - 3), 2)
+    elif block.block_id == "window":
+        pygame.draw.rect(surf, (26, 70, 115), (3, 3, TILE_SIZE - 6, TILE_SIZE - 6))
+        pygame.draw.line(surf, CYAN, (4, 4), (TILE_SIZE - 5, 4), 1)
     elif block.block_id == "thruster":
         pygame.draw.rect(surf, bdef.accent_color, (2, 4, 4, 8))
         pygame.draw.rect(surf, PALETTE_STEEL_LIGHT, (6, 5, 7, 6))
@@ -156,7 +191,7 @@ def render_block_sprite(
         pygame.draw.rect(surf, bdef.accent_color, (11, 11, 2, 2))
 
     # 2x2 status LED on machines/cores
-    if block.block_id != "hull":
+    if block.block_id not in ("hull", "wall", "floor", "crate"):
         led_col = RED if block.error else (GREEN if block.active else YELLOW)
         pygame.draw.rect(surf, led_col, (TILE_SIZE - 4, 2, 2, 2))
 

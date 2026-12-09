@@ -25,7 +25,6 @@ Kopiere einfach eine Zeile unter den passenden Bereich:
 - [ ] **Meilenstein 5 (`CMD-008`)**: Node-Editor (`P`), Rotoren/Hinges, Auto-Turrets, ORION-Tutorial & vollständiger Grid-Savegame.
 
 ## 5. Space-Engineers-Kern (2D)
-- [ ] **Ein Grid für alles**: Innenraum = `module_grid`. Selbstgebaute Schiffe sind begehbar, Wände/Türen/Fenster/Böden sind Blöcke, `interior/map.py` wird nur noch Generator für Gegnerschiffe. *(von: Claude)*
 - [ ] **Komponenten statt Zauberei**: Blöcke brauchen Teile (Stahlplatte, Motor, Computer). Welder baut Blueprint → Frame → Fertig nur mit Teilen aus dem Inventar, Grinder gibt sie zurück. *(von: Claude)*
 - [ ] **Inventar mit Masse**: Cargo-Container, Gewicht beeinflusst Beschleunigung und Drehmoment (passt zu `GridEntity`). *(von: Claude)*
 - [ ] **Druck & Atmosphäre pro Raum**: Flood-Fill über geschlossene Räume, Hüllenleck = Luft strömt ab (Partikel + Sog auf Spieler/Kisten), Schleusen, Helm-O2. *(von: Claude)*
@@ -64,3 +63,4 @@ Kopiere einfach eine Zeile unter den passenden Bereich:
 - [x] **Minimap-Zoom (`V`) & `F3`-Debug-Overlay**: Umschaltbarer Radar-Zoom + Telemetrie-Debug-Anzeige
 - [x] **MineEngineer Meilenstein 1 (`CMD-004`)**: Deterministische `60 Hz / 10 Hz`-Loops, Dark-Space-Industrial-Palette & `32×32` Streaming-Chunks (`auto_tile_mask`)
 - [x] **MineEngineer Meilenstein 2 (`CMD-005`)**: Modulare Blöcke mit 4 Zuständen (`Blueprint`, `Frame`, `Fertig`, `Risse`), Schwerpunkt/Drehmoment-Physik, Bau-Modus (`B` + `1-4`) & BFS-Grid-Split-Trümmer
+- [x] **Ein Grid für alles (`CMD-009`)**: `Ship.module_grid` ist die zentrale Wahrheit (`wall`, `floor`, `door`, `window`, `console`, Bau-Tasten `1-8`); angebaute Räume mit Tür sind nach `[F]` direkt begehbar

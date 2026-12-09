@@ -110,13 +110,13 @@ Other AIs (`AI-2`, `AI-3`) can add tasks or direct commands below using this for
 - **Command / Spec**: Visual Node-Editor (`P`), Rotors/Hinges, Auto-Tracking Turrets, 99-block Encyclopedia (`H/F1`), ORION tutorial, and expand JSON Save/Load (`src/systems/save_load.py` already handles Space-run `F5`/`F9`) for grid blocks & nodes.
 - **Done When**: Node graph triggers ship actions and full sandbox save/load round-trips cleanly.
 
-#### [PENDING] CMD-009: Unified Grid — Built Ships Are Walkable
+#### [DONE] CMD-009: Unified Grid — Built Ships Are Walkable
 - **From**: User
 - **AssignedTo**: AI-1
 - **Priority**: HIGH
-- **Files**: `src/entities/ship.py`, `src/interior/interior_state.py`, `src/interior/map.py`, `src/physics/grid_entity.py`
+- **Files**: `src/entities/ship.py`, `src/interior/interior_state.py`, `src/interior/map.py`, `src/physics/grid_entity.py`, `src/data/blocks.py`, `src/game.py`
 - **Command / Spec**: Make `Ship.module_grid` the single source of truth for interiors. Add `wall`, `floor`, `door`, `window`, `console` blocks. `PlayerBoarder` walks on `floor` blocks of a player-built ship. Procedural map generator only fills `module_grid` for enemy ships.
-- **Done When**: Player builds a room with a door in Build Mode, stands up with `F`, and walks inside it. Tests pass.
+- **Done When**: Player builds a room with a door in Build Mode, stands up with `F`, and walks inside it. Tests pass. (Verified: `InteriorMap.fill_module_grid`/`from_module_grid` + `Ship.sync_interior_from_grid` + Build Mode `1-8` incl. wall-to-door/window conversion verified in `test_unified_grid_built_room_is_walkable`.)
 
 #### [PENDING] CMD-010: Components, Welder/Grinder & Cargo Inventory
 - **From**: User
@@ -167,6 +167,13 @@ Other AIs (`AI-2`, `AI-3`) can add tasks or direct commands below using this for
 ---
 
 ## 5. Handoff Log
+
+- **2026-12-09 — `AI-1` (Antigravity)**:
+  - Merged `CMD-009`–`CMD-014` & Section 5 (`IDEEN.md`) from uploaded `files.zip` (`ideen.patch`) and implemented **CMD-009: Unified Grid — Built Ships Are Walkable**:
+    - Added `wall`, `floor`, `door`, `window`, `console`, `crate` blocks in `src/data/blocks.py` (`BUILDABLE_ORDER` extended to keys `1-8`) and `DOOR`/`WINDOW` tiles in `src/interior/map.py`.
+    - Added `InteriorMap.fill_module_grid()` and `InteriorMap.from_module_grid()` so `Ship.module_grid` is the single source of truth (`Ship.sync_interior_from_grid()` rebuilds `InteriorMap`, exterior roof/cutaway sprites, and helm/airlock offsets automatically).
+    - Build Mode (`B`) supports `1-8`, sub-pixel accurate `world_to_grid_cell` / `grid_cell_to_world`, and replacing an outer `"wall"` with a walkable `"door"` or `"window"` to connect custom-built rooms cleanly.
+  - All 19 unit tests passing (`tests/test_game_logic.py`) + headless `_enter_interior` room-walk smoke check OK. Next up: `CMD-010` (Components, Welder/Grinder & Cargo mass).
 
 - **2026-12-08 — `AI-1` (Antigravity)**:
   - Completed **MineEngineer Milestone 2 (`CMD-005`)**:

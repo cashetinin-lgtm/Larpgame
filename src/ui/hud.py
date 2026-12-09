@@ -393,7 +393,7 @@ class HUD:
             self._panel(surface, pygame.Rect(INTERNAL_WIDTH // 2 - 122, 62, 244, 14), border=GREEN)
             self._draw_text(
                 surface,
-                f"BUILD [1-4]: {build_label} | LMB ADD / RMB GRIND",
+                f"BUILD [1-8]: {build_label} | LMB ADD / RMB GRIND",
                 (INTERNAL_WIDTH // 2, 69),
                 GREEN,
                 center=True,
